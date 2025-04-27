@@ -12,6 +12,7 @@ yarn-error.log
 
 # Local data
 data/*.*
+!data/.gitkeep
 *.sqlite
 *.sqlite3
 *.log
