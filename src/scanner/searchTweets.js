@@ -70,7 +70,7 @@ async function scrapeTweets(page) {
     };
 
     return Array.from(document.querySelectorAll("article"))
-      .map((el) => {
+      .map((el, index) => {
         const timeEl = el.querySelector("time");
         if (!timeEl) return null;
 
@@ -78,6 +78,8 @@ async function scrapeTweets(page) {
         const href = timeEl.parentElement?.getAttribute("href") || "";
         const tweetId = href.split("/").pop();
         if (!tweetId) return null;
+
+        const tweeter = href.split("/")[1] || "";
 
         const text = el.querySelector("div[lang]")?.innerText.trim() || "";
 
@@ -113,7 +115,11 @@ async function scrapeTweets(page) {
   });
 }
 
-export async function searchTwitter(options) {
+export async function searchTwitter(
+  options,
+  tweetsCollection = null,
+  jobId = null,
+) {
   const maxRetries = 3;
   let attempt = 0;
 
@@ -122,8 +128,20 @@ export async function searchTwitter(options) {
 
   while (attempt < maxRetries) {
     try {
-      const result = await searchTwitterCore(options);
-      return result;
+      const tweets = await searchTwitterCore(options);
+
+      if (tweetsCollection && jobId && tweets.length > 0) {
+        const enrichedTweets = tweets.map((t, idx) => ({
+          ...t,
+          job_id: jobId,
+          tweetNumber: idx + 1,
+          retweeter: null,
+        }));
+
+        await tweetsCollection.insertMany(enrichedTweets);
+      }
+
+      return tweets;
     } catch (err) {
       attempt++;
       logWithTimestamp(
@@ -133,11 +151,9 @@ export async function searchTwitter(options) {
       if (proxyServer) {
         logWithTimestamp(`🌐 Using proxy: ${proxyServer}`);
       }
-
       if (attempt >= maxRetries) {
         throw new Error("Max retries reached. Giving up.");
       }
-
       logWithTimestamp("🔄 Retrying with new browser instance...");
       await sleep(3000 + Math.random() * 2000);
     }
@@ -336,20 +352,6 @@ async function searchTwitterCore({
       break;
     }
   }
-
-  const safeKeywordPart = Array.isArray(keyword) ? keyword.join("-") : keyword;
-  const outputSinglePath = `./data/${screen_name}_${safeKeywordPart}_${start_date}_${end_date}.json`;
-
-  await fs.writeFile(
-    outputSinglePath,
-    JSON.stringify(
-      Array.from(new Map(tweets.map((t) => [t.tweet_id, t])).values()),
-      null,
-      2,
-    ),
-  );
-
-  logWithTimestamp(`💾 Saved ${tweets.length} tweets to ${outputSinglePath}`);
 
   await browser.close();
 

@@ -9,20 +9,27 @@ import path from "path";
 import dotenv from "dotenv";
 import { v4 as uuidv4 } from "uuid";
 import { logWithTimestamp } from "./utils.js";
+import { MongoClient } from "mongodb";
 
 dotenv.config();
 
 const app = express();
 const port = 3000;
 
-const jobs = {};
+const mongoClient = new MongoClient(process.env.MONGO_URI);
+await mongoClient.connect();
+const db = mongoClient.db("twscanner");
+const jobsCollection = db.collection("jobs");
+const tweetsCollection = db.collection("tweets");
 
 app.use(bodyParser.json());
 
 app.use((req, res, next) => {
   const authHeader = req.headers["authorization"];
   if (!authHeader || !authHeader.startsWith("Bearer ")) {
-    return res.status(401).json({ error: "Missing or invalid Authorization header." });
+    return res
+      .status(401)
+      .json({ error: "Missing or invalid Authorization header." });
   }
   const token = authHeader.split(" ")[1];
   if (token !== process.env.API_SECRET_TOKEN) {
@@ -31,16 +38,6 @@ app.use((req, res, next) => {
   next();
 });
 
-const ensureDataDir = async () => {
-  const dataDir = path.join(process.cwd(), "data");
-  try {
-    await fs.mkdir(dataDir, { recursive: true });
-  } catch (err) {
-    console.error("Error creating /data folder", err);
-  }
-};
-
-// ➡️ 单个搜索任务
 app.post("/search", async (req, res) => {
   const { screen_name, keyword, start_date, end_date } = req.body;
   if (!screen_name || !start_date || !end_date) {
@@ -48,19 +45,36 @@ app.post("/search", async (req, res) => {
   }
 
   const jobId = `search_${Date.now()}_${uuidv4()}`;
-  jobs[jobId] = { status: "queued", type: "search", params: req.body };
+  await jobsCollection.insertOne({
+    job_id: jobId,
+    type: "search",
+    status: "queued",
+    params: req.body,
+    created_at: new Date(),
+  });
 
   res.json({ success: true, job_id: jobId });
 
   (async () => {
     try {
-      jobs[jobId].status = "processing";
-      const tweets = await searchTwitter({ screen_name, keyword, start_date, end_date });
-      jobs[jobId].status = "completed";
-      jobs[jobId].resultPath = `./data/${screen_name}_${Array.isArray(keyword) ? keyword.join("-") : keyword}_${start_date}_${end_date}.json`;
+      await jobsCollection.updateOne(
+        { job_id: jobId },
+        { $set: { status: "processing" } },
+      );
+      const tweets = await searchTwitter(
+        { screen_name, keyword, start_date, end_date },
+        tweetsCollection,
+        jobId,
+      );
+      await jobsCollection.updateOne(
+        { job_id: jobId },
+        { $set: { status: "completed", tweets_count: tweets.length } },
+      );
     } catch (err) {
-      jobs[jobId].status = "failed";
-      jobs[jobId].error = err.message;
+      await jobsCollection.updateOne(
+        { job_id: jobId },
+        { $set: { status: "failed", error: err.message } },
+      );
     }
   })();
 });
@@ -72,68 +86,79 @@ app.post("/batch-search", async (req, res) => {
   }
 
   const jobId = `batch_${Date.now()}_${uuidv4()}`;
-  jobs[jobId] = { status: "queued", type: "batch", params: req.body };
+  await jobsCollection.insertOne({
+    job_id: jobId,
+    type: "batch",
+    status: "queued",
+    params: req.body,
+    created_at: new Date(),
+  });
 
   res.json({ success: true, job_id: jobId });
 
   (async () => {
     try {
-      jobs[jobId].status = "processing";
-      await batchSearchTwitter({
-        screenNames: screen_names,
-        keywords,
-        startDate: start_date,
-        endDate: end_date,
-      });
-      jobs[jobId].status = "completed";
-      jobs[jobId].resultPath = "./data/";
+      await jobsCollection.updateOne(
+        { job_id: jobId },
+        { $set: { status: "processing" } },
+      );
+      let totalTweets = 0;
+
+      for (const screen_name of screen_names) {
+        const tweets = await searchTwitter(
+          { screen_name, keyword: keywords, start_date, end_date },
+          tweetsCollection,
+          jobId,
+        );
+        totalTweets += tweets.length;
+      }
+
+      await jobsCollection.updateOne(
+        { job_id: jobId },
+        { $set: { status: "completed", tweets_count: totalTweets } },
+      );
     } catch (err) {
-      jobs[jobId].status = "failed";
-      jobs[jobId].error = err.message;
+      await jobsCollection.updateOne(
+        { job_id: jobId },
+        { $set: { status: "failed", error: err.message } },
+      );
     }
   })();
 });
 
-app.get("/job-status/:jobId", (req, res) => {
+app.get("/job-status/:jobId", async (req, res) => {
   const { jobId } = req.params;
-  const job = jobs[jobId];
+  const job = await jobsCollection.findOne({ job_id: jobId });
 
   if (!job) {
     return res.status(404).json({ error: "Job not found" });
   }
 
   res.json({
-    job_id: jobId,
+    job_id: job.job_id,
     status: job.status,
     ...(job.error && { error: job.error }),
-    ...(job.resultPath && { result_path: job.resultPath }),
+    ...(job.tweets_count !== undefined && { tweets_count: job.tweets_count }),
   });
 });
 
 app.get("/job-result/:jobId", async (req, res) => {
   const { jobId } = req.params;
-  const job = jobs[jobId];
+  const job = await jobsCollection.findOne({ job_id: jobId });
 
   if (!job) {
     return res.status(404).json({ error: "Job not found" });
   }
   if (job.status !== "completed") {
-    return res.status(400).json({ error: `Job not completed yet. Current status: ${job.status}` });
-  }
-  if (!job.resultPath) {
-    return res.status(500).json({ error: "No result file available" });
+    return res
+      .status(400)
+      .json({ error: `Job not completed yet. Current status: ${job.status}` });
   }
 
-  try {
-    const fileContent = await fs.readFile(job.resultPath, "utf-8");
-    res.setHeader("Content-Type", "application/json");
-    res.send(fileContent);
-  } catch (err) {
-    res.status(500).json({ error: "Failed to read result file" });
-  }
+  const tweets = await tweetsCollection.find({ job_id: jobId }).toArray();
+  res.json(tweets);
 });
 
-// ➡️ 健康检查
 app.get("/status", (req, res) => {
   res.json({ status: "ok", time: new Date().toISOString() });
 });
