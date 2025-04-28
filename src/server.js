@@ -43,9 +43,16 @@ app.use(express.static(path.resolve("public")));
 app.use(bodyParser.json());
 
 app.use((req, res, next) => {
-  if (req.method === "OPTIONS") {
-    return next();
+  const publicPaths = [
+	  "/test.html",
+	  "/favicon.ico",
+	  "/css/",
+	  "/js/"
+  ];
+  if (req.method === "OPTIONS" || publicPaths.some(path => req.path.startsWith(path))) {
+	return next();
   }
+
   const authHeader = req.headers["authorization"];
   if (!authHeader || !authHeader.startsWith("Bearer ")) {
     return res
