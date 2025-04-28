@@ -7,28 +7,27 @@ import { batchSearchTwitter } from "./scanner/batchRunner.js";
 import fs from "fs/promises";
 import path from "path";
 import dotenv from "dotenv";
-dotenv.config();
+import { v4 as uuidv4 } from "uuid";
+import { logWithTimestamp } from "./utils.js";
 
-// console.log("🔑 Loaded API_SECRET_TOKEN:", process.env.API_SECRET_TOKEN);
+dotenv.config();
 
 const app = express();
 const port = 3000;
+
+const jobs = {};
 
 app.use(bodyParser.json());
 
 app.use((req, res, next) => {
   const authHeader = req.headers["authorization"];
   if (!authHeader || !authHeader.startsWith("Bearer ")) {
-    return res
-      .status(401)
-      .json({ error: "Missing or invalid Authorization header." });
+    return res.status(401).json({ error: "Missing or invalid Authorization header." });
   }
-
   const token = authHeader.split(" ")[1];
   if (token !== process.env.API_SECRET_TOKEN) {
     return res.status(403).json({ error: "Invalid API token." });
   }
-
   next();
 });
 
@@ -41,37 +40,29 @@ const ensureDataDir = async () => {
   }
 };
 
+// ➡️ 单个搜索任务
 app.post("/search", async (req, res) => {
   const { screen_name, keyword, start_date, end_date } = req.body;
   if (!screen_name || !start_date || !end_date) {
     return res.status(400).json({ error: "Missing required fields" });
   }
 
-  try {
-    await ensureDataDir();
+  const jobId = `search_${Date.now()}_${uuidv4()}`;
+  jobs[jobId] = { status: "queued", type: "search", params: req.body };
 
-    console.log(
-      `🔍 Starting search: ${screen_name}, ${keyword}, ${start_date} - ${end_date}`,
-    );
-    const results = await searchTwitter({
-      screen_name,
-      keyword,
-      start_date,
-      end_date,
-    });
+  res.json({ success: true, job_id: jobId });
 
-    res.json({
-      success: true,
-      screen_name,
-      keyword,
-      start_date,
-      end_date,
-      tweets_collected: results.length,
-    });
-  } catch (err) {
-    console.error("❌ Search error", err);
-    res.status(500).json({ error: "Search failed" });
-  }
+  (async () => {
+    try {
+      jobs[jobId].status = "processing";
+      const tweets = await searchTwitter({ screen_name, keyword, start_date, end_date });
+      jobs[jobId].status = "completed";
+      jobs[jobId].resultPath = `./data/${screen_name}_${Array.isArray(keyword) ? keyword.join("-") : keyword}_${start_date}_${end_date}.json`;
+    } catch (err) {
+      jobs[jobId].status = "failed";
+      jobs[jobId].error = err.message;
+    }
+  })();
 });
 
 app.post("/batch-search", async (req, res) => {
@@ -80,21 +71,69 @@ app.post("/batch-search", async (req, res) => {
     return res.status(400).json({ error: "Missing required fields" });
   }
 
-  try {
-    const resultsSummary = await batchSearchTwitter({
-      screenNames: screen_names,
-      keywords,
-      startDate: start_date,
-      endDate: end_date,
-    });
+  const jobId = `batch_${Date.now()}_${uuidv4()}`;
+  jobs[jobId] = { status: "queued", type: "batch", params: req.body };
 
-    res.json({ success: true, summary: resultsSummary });
+  res.json({ success: true, job_id: jobId });
+
+  (async () => {
+    try {
+      jobs[jobId].status = "processing";
+      await batchSearchTwitter({
+        screenNames: screen_names,
+        keywords,
+        startDate: start_date,
+        endDate: end_date,
+      });
+      jobs[jobId].status = "completed";
+      jobs[jobId].resultPath = "./data/";
+    } catch (err) {
+      jobs[jobId].status = "failed";
+      jobs[jobId].error = err.message;
+    }
+  })();
+});
+
+app.get("/job-status/:jobId", (req, res) => {
+  const { jobId } = req.params;
+  const job = jobs[jobId];
+
+  if (!job) {
+    return res.status(404).json({ error: "Job not found" });
+  }
+
+  res.json({
+    job_id: jobId,
+    status: job.status,
+    ...(job.error && { error: job.error }),
+    ...(job.resultPath && { result_path: job.resultPath }),
+  });
+});
+
+app.get("/job-result/:jobId", async (req, res) => {
+  const { jobId } = req.params;
+  const job = jobs[jobId];
+
+  if (!job) {
+    return res.status(404).json({ error: "Job not found" });
+  }
+  if (job.status !== "completed") {
+    return res.status(400).json({ error: `Job not completed yet. Current status: ${job.status}` });
+  }
+  if (!job.resultPath) {
+    return res.status(500).json({ error: "No result file available" });
+  }
+
+  try {
+    const fileContent = await fs.readFile(job.resultPath, "utf-8");
+    res.setHeader("Content-Type", "application/json");
+    res.send(fileContent);
   } catch (err) {
-    console.error("❌ Batch search error", err);
-    res.status(500).json({ error: "Batch search failed" });
+    res.status(500).json({ error: "Failed to read result file" });
   }
 });
 
+// ➡️ 健康检查
 app.get("/status", (req, res) => {
   res.json({ status: "ok", time: new Date().toISOString() });
 });

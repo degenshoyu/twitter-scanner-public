@@ -96,14 +96,17 @@ async function scrapeTweets(page) {
         const views = parseCount(findDeepestSpanText(viewsLink));
 
         return {
-          tweet_id: tweetId,
+          statusLink: `https://x.com${href}`,
+          tweetId: tweetId,
+          replies: replies,
+          retweets: retweets,
+          views: views,
+          tweeter: tweeter,
+          retweeter: null,
           datetime: time,
-          text,
-          likes: likes.toString(),
-          retweets: retweets.toString(),
-          replies: replies.toString(),
-          views: views.toString(),
-          link: `https://x.com${href}`,
+          textContent: text,
+          likes: likes,
+          tweetNumber: index + 1,
         };
       })
       .filter((t) => t !== null);
