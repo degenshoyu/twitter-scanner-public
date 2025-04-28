@@ -41,6 +41,9 @@ const tweetsCollection = db.collection("tweets");
 app.use(bodyParser.json());
 
 app.use((req, res, next) => {
+  if (req.method === "OPTIONS") {
+    return next();
+  }
   const authHeader = req.headers["authorization"];
   if (!authHeader || !authHeader.startsWith("Bearer ")) {
     return res
