@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Twitter Scanner API Tester</title>
+</head>
+<body>
+  <h2>Twitter Scanner Easy Test</h2>
+
+  <div>
+    <label>Authorization Token:</label><br>
+    <input type="text" id="authToken" size="80" value="5iMtnqP+dnb6vgl7PMaUznHv5kRKCfa8rslhJGB6Nf8=">
+  </div>
+
+  <div>
+    <label>Screen Name:</label><br>
+    <input type="text" id="screenName" value="TheDAOLabs">
+  </div>
+
+  <div>
+    <label>Keywords (comma separated):</label><br>
+    <input type="text" id="keywords" value="SocialMining,ILO">
+  </div>
+
+  <div>
+    <label>Start Date (YYYY-MM-DD):</label><br>
+    <input type="text" id="startDate" value="2025-04-15">
+  </div>
+
+  <div>
+    <label>End Date (YYYY-MM-DD):</label><br>
+    <input type="text" id="endDate" value="2025-04-27">
+  </div>
+
+  <br>
+  <button onclick="submitSearch()">1. Submit Search</button>
+  <br><br>
+
+  <div>
+    <label>Job ID:</label><br>
+    <input type="text" id="jobId" size="80">
+  </div>
+
+  <br>
+  <button onclick="checkStatus()">2. Check Job Status</button>
+  <button onclick="getResult()">3. View Job Result</button>
+
+  <pre id="output"></pre>
+
+  <script>
+    const baseUrl = 'http://129.146.240.20:3000';
+
+    function submitSearch() {
+      const token = document.getElementById('authToken').value;
+      const screenName = document.getElementById('screenName').value;
+      const keywords = document.getElementById('keywords').value.split(',').map(k => k.trim());
+      const startDate = document.getElementById('startDate').value;
+      const endDate = document.getElementById('endDate').value;
+
+      fetch("/search", {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization':'Bearer ' + document.getElementById('authtoken').value
+        },
+        body: JSON.stringify({
+          screen_name: screenName,
+          keyword: keywords,
+          start_date: startDate,
+          end_date: endDate
+        })
+      })
+      .then(res => res.json())
+      .then(data => {
+        document.getElementById('output').textContent = JSON.stringify(data, null, 2);
+        if (data.job_id) {
+          document.getElementById('jobId').value = data.job_id;
+        }
+      })
+      .catch(err => {
+        document.getElementById('output').textContent = err;
+      });
+    }
+
+    function checkStatus() {
+      const token = document.getElementById('authToken').value;
+      const jobId = document.getElementById('jobId').value;
+
+      fetch(`${baseUrl}/job-status/${jobId}`, {
+        method: 'GET',
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      })
+      .then(res => res.json())
+      .then(data => {
+        document.getElementById('output').textContent = JSON.stringify(data, null, 2);
+      })
+      .catch(err => {
+        document.getElementById('output').textContent = err;
+      });
+    }
+
+    function getResult() {
+      const token = document.getElementById('authToken').value;
+      const jobId = document.getElementById('jobId').value;
+
+      fetch(`${baseUrl}/job-result/${jobId}`, {
+        method: 'GET',
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      })
+      .then(res => res.json())
+      .then(data => {
+        document.getElementById('output').textContent = JSON.stringify(data, null, 2);
+      })
+      .catch(err => {
+        document.getElementById('output').textContent = err;
+      });
+    }
+  </script>
+</body>
+</html>
+

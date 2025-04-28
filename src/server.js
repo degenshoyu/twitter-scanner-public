@@ -38,6 +38,8 @@ const db = mongoClient.db("twscanner");
 const jobsCollection = db.collection("jobs");
 const tweetsCollection = db.collection("tweets");
 
+app.use(express.static(path.resolve("public")));
+
 app.use(bodyParser.json());
 
 app.use((req, res, next) => {
