@@ -1,5 +1,6 @@
 // src/server.js
 import express from "express";
+import cors from "cors";
 import bodyParser from "body-parser";
 import puppeteer from "puppeteer-extra";
 import { searchTwitter } from "./scanner/searchTweets.js";
@@ -15,6 +16,15 @@ import pLimit from "p-limit";
 dotenv.config();
 
 const app = express();
+
+app.use(
+  cors({
+    origin: "http://129.146.240.20",
+    methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization"],
+  }),
+);
+
 const port = 3000;
 
 const globalLimiter = pLimit(5);
