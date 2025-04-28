@@ -10,13 +10,19 @@ import dotenv from "dotenv";
 import { v4 as uuidv4 } from "uuid";
 import { logWithTimestamp } from "./utils.js";
 import { MongoClient } from "mongodb";
+import pLimit from "p-limit";
 
 dotenv.config();
 
 const app = express();
 const port = 3000;
 
-const mongoClient = new MongoClient(process.env.MONGO_URI);
+const globalLimiter = pLimit(5);
+
+const mongoClient = new MongoClient(process.env.MONGO_URI, {
+  tls: true,
+  tlsAllowInvalidCertificates: true,
+});
 await mongoClient.connect();
 const db = mongoClient.db("twscanner");
 const jobsCollection = db.collection("jobs");
@@ -61,10 +67,12 @@ app.post("/search", async (req, res) => {
         { job_id: jobId },
         { $set: { status: "processing" } },
       );
-      const tweets = await searchTwitter(
-        { screen_name, keyword, start_date, end_date },
-        tweetsCollection,
-        jobId,
+      const tweets = await globalLimiter(() =>
+        searchTwitter(
+          { screen_name, keyword, start_date, end_date },
+          tweetsCollection,
+          jobId,
+        ),
       );
       await jobsCollection.updateOne(
         { job_id: jobId },
@@ -105,10 +113,12 @@ app.post("/batch-search", async (req, res) => {
       let totalTweets = 0;
 
       for (const screen_name of screen_names) {
-        const tweets = await searchTwitter(
-          { screen_name, keyword: keywords, start_date, end_date },
-          tweetsCollection,
-          jobId,
+        const tweets = await globalLimiter(() =>
+          searchTwitter(
+            { screen_name, keyword: keywords, start_date, end_date },
+            tweetsCollection,
+            jobId,
+          ),
         );
         totalTweets += tweets.length;
       }
