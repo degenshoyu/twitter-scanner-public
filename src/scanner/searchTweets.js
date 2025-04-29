@@ -11,10 +11,18 @@ const outputPath = path.join(outputDir, `${timestamp}.json`);
 puppeteer.use(StealthPlugin());
 
 async function gentleScroll(page) {
-  await page.evaluate(() => window.scrollBy(0, window.innerHeight));
+  await page.evaluate(() => window.scrollBy(0, window.innerHeight * 0.8));
   await new Promise((resolve) =>
-    setTimeout(resolve, 5000 + Math.random() * 2500),
+    setTimeout(resolve, 3000 + Math.random() * 1500),
   );
+  const atBottom = await page.evaluate(() => {
+    const scrollTop = window.scrollY;
+    const scrollHeight = document.body.scrollHeight;
+    const clientHeight = window.innerHeight;
+    return scrollTop + clientHeight >= scrollHeight - 50;
+  });
+
+  return atBottom;
 }
 
 async function maybeSlightScrollUp(page) {
@@ -287,17 +295,24 @@ async function searchTwitterCore({
   let lastArticleCount = 0;
   const seenTweetIds = new Set(tweets.map((t) => t.tweet_id));
   let noArticleGrowthCounter = 0;
-  const maxNoGrowthScrolls = 10;
+  const maxNoGrowthScrolls = 5;
 
   while (true) {
-    await gentleScroll(page);
+    const atBottom = await gentleScroll(page);
     await maybeSlightScrollUp(page);
 
     const newTweets = await scrapeTweets(page);
+  
+const trulyNewTweets = newTweets.filter(
+  (t) => !seenTweetIds.has(t.tweet_id),
+);
 
-    const trulyNewTweets = newTweets.filter(
-      (t) => !seenTweetIds.has(t.tweet_id),
-    );
+    if (atBottom && trulyNewTweets.length === 0) {
+      logWithTimestamp(
+        "🚀 Detected near bottom and no new tweets, ending early...",
+      );
+      break;
+    }
 
     for (const t of trulyNewTweets) {
       seenTweetIds.add(t.tweet_id);
