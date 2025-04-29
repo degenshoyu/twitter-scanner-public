@@ -48,7 +48,11 @@
   <pre id="output"></pre>
 
   <script>
-    const baseUrl = location.origin.includes('localhost') ? 'http://localhost:3000' : 'http://129.146.240.20:3000';
+    const baseUrl = location.origin.includes('localhost')
+      ? 'http://localhost:3000'
+      : location.origin.includes('157.180.95.110')
+        ? 'http://157.180.95.110:3000'
+        : 'http://129.146.240.20:3000';
 
     function submitSearch() {
       const token = document.getElementById('authToken').value;
