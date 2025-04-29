@@ -19,7 +19,7 @@ const app = express();
 
 app.use(
   cors({
-    origin: "http://129.146.240.20",
+    origin: ["http://129.146.240.20", "http://localhost:3000"],
     methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization"],
   }),
@@ -43,14 +43,12 @@ app.use(express.static(path.resolve("public")));
 app.use(bodyParser.json());
 
 app.use((req, res, next) => {
-  const publicPaths = [
-	  "/test.html",
-	  "/favicon.ico",
-	  "/css/",
-	  "/js/"
-  ];
-  if (req.method === "OPTIONS" || publicPaths.some(path => req.path.startsWith(path))) {
-	return next();
+  const publicPaths = ["/test.html", "/favicon.ico", "/css/", "/js/"];
+  if (
+    req.method === "OPTIONS" ||
+    publicPaths.some((path) => req.path.startsWith(path))
+  ) {
+    return next();
   }
 
   const authHeader = req.headers["authorization"];

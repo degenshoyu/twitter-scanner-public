@@ -9,7 +9,7 @@
 
   <div>
     <label>Authorization Token:</label><br>
-    <input type="text" id="authToken" size="80" value="5iMtnqP+dnb6vgl7PMaUznHv5kRKCfa8rslhJGB6Nf8=">
+    <input type="text" id="authToken" size="80" placeholder="Enter your token">
   </div>
 
   <div>
@@ -48,7 +48,7 @@
   <pre id="output"></pre>
 
   <script>
-    const baseUrl = 'http://129.146.240.20:3000';
+    const baseUrl = location.origin.includes('localhost') ? 'http://localhost:3000' : 'http://129.146.240.20:3000';
 
     function submitSearch() {
       const token = document.getElementById('authToken').value;
