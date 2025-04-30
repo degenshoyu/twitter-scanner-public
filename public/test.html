@@ -1,51 +1,106 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
+  <meta charset="UTF-8" />
   <title>Twitter Scanner API Tester</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background-color: #f5f7fa;
+      padding: 20px;
+    }
+
+    h2 {
+      color: #333;
+    }
+
+    .section {
+      background: #fff;
+      border-radius: 8px;
+      padding: 20px;
+      margin-bottom: 20px;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+    }
+
+    label {
+      font-weight: bold;
+      display: block;
+      margin-top: 10px;
+    }
+
+    input {
+      width: 100%;
+      padding: 8px;
+      margin-top: 4px;
+      box-sizing: border-box;
+      border-radius: 4px;
+      border: 1px solid #ccc;
+    }
+
+    button {
+      margin-top: 15px;
+      padding: 10px 15px;
+      border: none;
+      border-radius: 5px;
+      background-color: #0077cc;
+      color: white;
+      cursor: pointer;
+    }
+
+    button:hover {
+      background-color: #005fa3;
+    }
+
+    pre {
+      background: #1e1e1e;
+      color: #c0c0c0;
+      padding: 15px;
+      border-radius: 6px;
+      max-height: 400px;
+      overflow-y: auto;
+      font-family: monospace;
+    }
+  </style>
 </head>
 <body>
-  <h2>Twitter Scanner Easy Test</h2>
 
-  <div>
-    <label>Authorization Token:</label><br>
-    <input type="text" id="authToken" size="80" placeholder="Enter your token">
+  <h2>🧪 Twitter Scanner API Tester</h2>
+
+  <div class="section">
+    <label>🔐 Authorization Token</label>
+    <input type="text" id="authToken" placeholder="Enter your API token here" />
   </div>
 
-  <div>
-    <label>Screen Name:</label><br>
-    <input type="text" id="screenName" value="TheDAOLabs">
+  <div class="section">
+    <h3>1️⃣ Submit a New Search</h3>
+    <label>Screen Name</label>
+    <input type="text" id="screenName" value="TheDAOLabs" />
+
+    <label>Keywords (comma separated)</label>
+    <input type="text" id="keywords" value="SocialMining,ILO" />
+
+    <label>Start Date (YYYY-MM-DD)</label>
+    <input type="text" id="startDate" value="2025-04-15" />
+
+    <label>End Date (YYYY-MM-DD)</label>
+    <input type="text" id="endDate" value="2025-04-27" />
+
+    <button onclick="submitSearch()">Submit Search</button>
   </div>
 
-  <div>
-    <label>Keywords (comma separated):</label><br>
-    <input type="text" id="keywords" value="SocialMining,ILO">
+  <div class="section">
+    <h3>2️⃣ Check Job Result</h3>
+    <label>Job ID</label>
+    <input type="text" id="jobId" placeholder="Paste job ID here to view result" />
+
+    <button onclick="checkJob()">Check Job</button>
   </div>
 
-  <div>
-    <label>Start Date (YYYY-MM-DD):</label><br>
-    <input type="text" id="startDate" value="2025-04-15">
+  <div class="section">
+    <h3>📦 API Response</h3>
+    <pre id="output">{ "status": "waiting for action..." }</pre>
+    <button onclick="downloadCSV()">📥 Download CSV</button>
   </div>
-
-  <div>
-    <label>End Date (YYYY-MM-DD):</label><br>
-    <input type="text" id="endDate" value="2025-04-27">
-  </div>
-
-  <br>
-  <button onclick="submitSearch()">1. Submit Search</button>
-  <br><br>
-
-  <div>
-    <label>Job ID:</label><br>
-    <input type="text" id="jobId" size="80">
-  </div>
-
-  <br>
-  <button onclick="checkStatus()">2. Check Job Status</button>
-  <button onclick="getResult()">3. View Job Result</button>
-
-  <pre id="output"></pre>
 
   <script>
     const baseUrl = location.origin.includes('localhost')
@@ -61,11 +116,11 @@
       const startDate = document.getElementById('startDate').value;
       const endDate = document.getElementById('endDate').value;
 
-      fetch("/search", {
+      fetch(`${baseUrl}/search`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization':'Bearer ' + document.getElementById('authToken').value
+          'Authorization': 'Bearer ' + token
         },
         body: JSON.stringify({
           screen_name: screenName,
@@ -82,15 +137,15 @@
         }
       })
       .catch(err => {
-        document.getElementById('output').textContent = err;
+        document.getElementById('output').textContent = "❌ Error: " + err;
       });
     }
 
-    function checkStatus() {
+    function checkJob() {
       const token = document.getElementById('authToken').value;
       const jobId = document.getElementById('jobId').value;
 
-      fetch(`${baseUrl}/job-status/${jobId}`, {
+      fetch(`${baseUrl}/job/${jobId}`, {
         method: 'GET',
         headers: {
           'Authorization': `Bearer ${token}`
@@ -101,29 +156,68 @@
         document.getElementById('output').textContent = JSON.stringify(data, null, 2);
       })
       .catch(err => {
-        document.getElementById('output').textContent = err;
+        document.getElementById('output').textContent = "❌ Error: " + err;
       });
     }
 
-    function getResult() {
-      const token = document.getElementById('authToken').value;
-      const jobId = document.getElementById('jobId').value;
+    function downloadCSV() {
+      const CSV_HEADERS = [
+        "job_id",
+        "keyword",
+        "tweetId",
+        "tweeter",
+        "retweeter",
+        "datetime",
+        "textContent",
+        "likes",
+        "retweets",
+        "replies",
+        "views",
+        "statusLink"
+      ];
+      const outputText = document.getElementById('output').textContent;
+      let data;
 
-      fetch(`${baseUrl}/job-result/${jobId}`, {
-        method: 'GET',
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
-      })
-      .then(res => res.json())
-      .then(data => {
-        document.getElementById('output').textContent = JSON.stringify(data, null, 2);
-      })
-      .catch(err => {
-        document.getElementById('output').textContent = err;
-      });
+      try {
+        data = JSON.parse(outputText);
+      } catch (err) {
+        alert("❌ Invalid JSON format");
+        return;
+      }
+
+      if (!data.tweets || !Array.isArray(data.tweets)) {
+        alert("⚠️ No tweet data available to export.");
+        return;
+      }
+
+      const tweets = data.tweets;
+      
+      const headers = CSV_HEADERS;
+
+      const jobId = data.job_id || "";
+      const keyword = Array.isArray(data.keyword) ? data.keyword.join(" | ") : (data.keyword || "");
+      const csvRows = [headers.join(",")];
+
+      for (const tweet of tweets) {
+        const row = headers.map(field => {
+          if (field === "job_id") return `"${jobId}"`;
+          if (field === "keyword") return `"${keyword}"`;
+        const value = tweet[field] || "";
+        return `"${String(value).replace(/"/g, '""')}"`;
+      }).join(",");
+      csvRows.push(row);
+    }
+
+      const csvContent = csvRows.join("\n");
+      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${data.job_id || "tweets"}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
     }
   </script>
 </body>
 </html>
-

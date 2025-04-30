@@ -156,7 +156,7 @@ app.post("/batch-search", async (req, res) => {
   })();
 });
 
-app.get("/job-status/:jobId", async (req, res) => {
+app.get("/job/:jobId", async (req, res) => {
   const { jobId } = req.params;
   const job = await jobsCollection.findOne({ job_id: jobId });
 
@@ -164,29 +164,27 @@ app.get("/job-status/:jobId", async (req, res) => {
     return res.status(404).json({ error: "Job not found" });
   }
 
-  res.json({
+  const response = {
     job_id: job.job_id,
     status: job.status,
+    keyword: job.params?.keyword || null,
+    start_date: job.params?.start_date,
+    end_date: job.params?.end_date,
+    tweets_count: job.tweets_count || 0,
+    tweets: [], // 默认空数组，适用于非 completed 状态
     ...(job.error && { error: job.error }),
-    ...(job.tweets_count !== undefined && { tweets_count: job.tweets_count }),
-  });
-});
+  };
 
-app.get("/job-result/:jobId", async (req, res) => {
-  const { jobId } = req.params;
-  const job = await jobsCollection.findOne({ job_id: jobId });
-
-  if (!job) {
-    return res.status(404).json({ error: "Job not found" });
-  }
-  if (job.status !== "completed") {
-    return res
-      .status(400)
-      .json({ error: `Job not completed yet. Current status: ${job.status}` });
+  if (job.status === "completed") {
+    const tweets = await tweetsCollection.find({ job_id: jobId }).toArray();
+    response.tweets = tweets;
+  } else if (job.status === "failed") {
+    response.message = "Job failed during execution.";
+  } else if (job.status === "processing") {
+    response.message = "Job is still being processed. Please try again later.";
   }
 
-  const tweets = await tweetsCollection.find({ job_id: jobId }).toArray();
-  res.json(tweets);
+  res.json(response);
 });
 
 app.get("/status", (req, res) => {
