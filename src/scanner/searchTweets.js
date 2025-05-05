@@ -126,6 +126,7 @@ async function scrapeTweets(page) {
 export async function searchTwitter(
   options,
   tweetsCollection = null,
+  jobsCollection = null,
   jobId = null,
 ) {
   const maxRetries = 3;
@@ -147,6 +148,14 @@ export async function searchTwitter(
         }));
 
         await tweetsCollection.insertMany(enrichedTweets);
+
+        const count = await tweetsCollection.countDocuments({ job_id: jobId });
+        if (jobsCollection) {
+          await jobsCollection.updateOne(
+            { job_id: jobId },
+            { $set: { tweets_count: count } },
+          );
+        }
       }
 
       return tweets;
@@ -302,10 +311,10 @@ async function searchTwitterCore({
     await maybeSlightScrollUp(page);
 
     const newTweets = await scrapeTweets(page);
-  
-const trulyNewTweets = newTweets.filter(
-  (t) => !seenTweetIds.has(t.tweet_id),
-);
+
+    const trulyNewTweets = newTweets.filter(
+      (t) => !seenTweetIds.has(t.tweet_id),
+    );
 
     if (atBottom && trulyNewTweets.length === 0) {
       logWithTimestamp(

@@ -19,7 +19,11 @@ const app = express();
 
 app.use(
   cors({
-    origin: ["http://157.180.95.110/", "http://129.146.240.20", "http://localhost:3000"],
+    origin: [
+      "http://157.180.95.110/",
+      "http://129.146.240.20",
+      "http://localhost:3000",
+    ],
     methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization"],
   }),
@@ -29,10 +33,8 @@ const port = 3000;
 
 const globalLimiter = pLimit(5);
 
-const mongoClient = new MongoClient(process.env.MONGO_URI, {
-  tls: true,
-  tlsAllowInvalidCertificates: true,
-});
+const mongoClient = new MongoClient(process.env.MONGO_URI);
+
 await mongoClient.connect();
 const db = mongoClient.db("twscanner");
 const jobsCollection = db.collection("jobs");
@@ -91,6 +93,7 @@ app.post("/search", async (req, res) => {
         searchTwitter(
           { screen_name, keyword, start_date, end_date },
           tweetsCollection,
+          jobsCollection,
           jobId,
         ),
       );
@@ -108,8 +111,8 @@ app.post("/search", async (req, res) => {
 });
 
 app.post("/batch-search", async (req, res) => {
-  const { screen_names, keywords, start_date, end_date } = req.body;
-  if (!screen_names || !keywords || !start_date || !end_date) {
+  const { screen_name, keyword, start_date, end_date } = req.body;
+  if (!screen_name || !keyword || !start_date || !end_date) {
     return res.status(400).json({ error: "Missing required fields" });
   }
 
@@ -132,11 +135,12 @@ app.post("/batch-search", async (req, res) => {
       );
       let totalTweets = 0;
 
-      for (const screen_name of screen_names) {
+      for (const name of screen_name) {
         const tweets = await globalLimiter(() =>
           searchTwitter(
-            { screen_name, keyword: keywords, start_date, end_date },
+            { screen_name: name, keyword, start_date, end_date },
             tweetsCollection,
+            jobsCollection,
             jobId,
           ),
         );

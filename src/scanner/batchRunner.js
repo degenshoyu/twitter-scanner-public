@@ -1,29 +1,36 @@
-import { searchTwitter } from "./searchTweets.js"; 
+import { searchTwitter } from "./searchTweets.js";
 import { logWithTimestamp } from "../utils.js";
 
-export async function batchSearchTwitter({ screenNames, keywords, startDate, endDate }) {
+export async function batchSearchTwitter({
+  screen_name,
+  keyword,
+  start_date,
+  end_date,
+}) {
   const resultsSummary = [];
 
-  for (const screenName of screenNames) {
+  for (const name of screen_name) {
     try {
-      logWithTimestamp(`🚀 Searching for @${screenName} with keywords: ${keywords.join(", ")}`);
+      logWithTimestamp(
+        `🚀 Searching for @${name} with keywords: ${keyword.join(", ")}`,
+      );
 
       const tweets = await searchTwitter({
-        screen_name: screenName,
-        keyword: keywords, 
-        start_date: startDate,
-        end_date: endDate,
+        screen_name: name,
+        keyword,
+        start_date,
+        end_date,
       });
 
       resultsSummary.push({
-        screen_name: screenName,
+        screen_name: name,
         tweets_collected: tweets.length,
         success: true,
       });
     } catch (err) {
-      console.error(`❌ Error searching @${screenName}:`, err.message);
+      console.error(`❌ Error searching @${name}:`, err.message);
       resultsSummary.push({
-        screen_name: screenName,
+        screen_name: name,
         tweets_collected: 0,
         success: false,
         error: err.message,
@@ -31,6 +38,5 @@ export async function batchSearchTwitter({ screenNames, keywords, startDate, end
     }
   }
 
-  return resultsSummary; 
+  return resultsSummary;
 }
-
