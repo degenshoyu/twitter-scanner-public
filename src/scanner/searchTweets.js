@@ -80,7 +80,11 @@ async function scrapeTweets(page) {
     return Array.from(document.querySelectorAll("article"))
       .map((el, index) => {
         const timeEl = el.querySelector("time");
-        if (!timeEl) return null;
+
+        if (!timeEl) {
+          const outerHTML = el.outerHTML || "[[no outerHTML]]";
+          return { __invalid: true, reason: "missing time", outerHTML };
+        }
 
         const time = timeEl.getAttribute("datetime");
         const href = timeEl.parentElement?.getAttribute("href") || "";
@@ -89,7 +93,16 @@ async function scrapeTweets(page) {
 
         const tweeter = href.split("/")[1] || "";
 
-        const text = el.querySelector("div[lang]")?.innerText.trim() || "";
+        const possibleText =
+          el.querySelector("div[lang]")?.innerText.trim() ||
+          el.querySelector('div[dir="auto"]')?.innerText.trim() ||
+          Array.from(el.querySelectorAll("span"))
+            .map((s) => s.innerText.trim())
+            .filter((t) => t && t.length > 4 && !t.match(/^\d+$/))
+            .join(" ") ||
+          "";
+
+        const text = possibleText.slice(0, 500);
 
         const repliesButton = el.querySelector('button[data-testid="reply"]');
         const retweetsButton = el.querySelector(
@@ -119,7 +132,7 @@ async function scrapeTweets(page) {
           tweetNumber: index + 1,
         };
       })
-      .filter((t) => t !== null);
+      .filter((t) => t && !t.__invalid);
   });
 }
 
@@ -297,12 +310,25 @@ async function searchTwitterCore({
   await page.waitForSelector("article", { timeout: 30000 });
 
   let tweets = await scrapeTweets(page);
+
+  const rawHtml = await page.content();
+  await fs.writeFile(`./data/rawPage_${timestamp}.html`, rawHtml);
+
+  const invalids = tweets.filter((t) => t.__invalid);
+  if (invalids.length > 0) {
+    const invalidPath = path.join(outputDir, `invalid_${timestamp}.json`);
+    await fs.writeFile(invalidPath, JSON.stringify(invalids, null, 2));
+    logWithTimestamp(
+      `⚠️ Saved ${invalids.length} invalid tweets to ${invalidPath}`,
+    );
+  }
+
   logWithTimestamp(`📄 Initial tweets: ${tweets.length}`);
 
   let scrollCount = 0;
   let noNewTweetsCounter = 0;
   let lastArticleCount = 0;
-  const seenTweetIds = new Set(tweets.map((t) => t.tweet_id));
+  const seenTweetIds = new Set(tweets.map((t) => t.tweetId));
   let noArticleGrowthCounter = 0;
   const maxNoGrowthScrolls = 5;
 
@@ -313,7 +339,7 @@ async function searchTwitterCore({
     const newTweets = await scrapeTweets(page);
 
     const trulyNewTweets = newTweets.filter(
-      (t) => !seenTweetIds.has(t.tweet_id),
+      (t) => !seenTweetIds.has(t.tweetId),
     );
 
     if (atBottom && trulyNewTweets.length === 0) {
@@ -324,14 +350,14 @@ async function searchTwitterCore({
     }
 
     for (const t of trulyNewTweets) {
-      seenTweetIds.add(t.tweet_id);
+      seenTweetIds.add(t.tweetId);
     }
 
     logWithTimestamp(`🔍 Raw tweets scraped this scroll: ${newTweets.length}`);
     logWithTimestamp(`✨ Truly new tweets found: ${trulyNewTweets.length}`);
     if (trulyNewTweets.length > 0) {
       logWithTimestamp(
-        `✨ New tweet_ids: [${trulyNewTweets.map((t) => t.tweet_id).join(", ")}]`,
+        `✨ New tweet_ids: [${trulyNewTweets.map((t) => t.tweetId).join(", ")}]`,
       );
     } else {
       logWithTimestamp(`🛑 No truly new tweets found this scroll.`);
@@ -342,7 +368,7 @@ async function searchTwitterCore({
     await fs.writeFile(
       outputPath,
       JSON.stringify(
-        Array.from(new Map(tweets.map((t) => [t.tweet_id, t])).values()),
+        Array.from(new Map(tweets.map((t) => [t.tweetId, t])).values()),
         null,
         2,
       ),
