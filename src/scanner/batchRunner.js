@@ -1,5 +1,5 @@
 import { searchTwitter } from "./searchTweets.js";
-import { logWithTimestamp } from "../utils.js";
+import { logWithTimestamp } from "../utils/utils.js";
 
 export async function batchSearchTwitter({
   screen_name,

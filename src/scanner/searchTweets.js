@@ -1,14 +1,11 @@
-import puppeteer from "puppeteer-extra";
-import StealthPlugin from "puppeteer-extra-plugin-stealth";
+import { launchBrowserWithCookies } from "../utils/puppeteerHelper.js";
 import { promises as fs } from "fs";
 import path from "path";
-import { buildSearchUrl, logWithTimestamp, sleep } from "../utils.js";
+import { buildSearchUrl, logWithTimestamp, sleep } from "../utils/utils.js";
 const outputDir = "./data";
 await fs.mkdir(outputDir, { recursive: true });
 const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
 const outputPath = path.join(outputDir, `${timestamp}.json`);
-
-puppeteer.use(StealthPlugin());
 
 async function gentleScroll(page) {
   await page.evaluate(() => window.scrollBy(0, window.innerHeight * 0.8));
@@ -152,24 +149,55 @@ export async function searchTwitter(
     try {
       const tweets = await searchTwitterCore(options);
 
-      if (tweetsCollection && jobId && tweets.length > 0) {
-        const enrichedTweets = tweets.map((t, idx) => ({
-          ...t,
-          job_id: jobId,
-          tweetNumber: idx + 1,
-          retweeter: null,
-        }));
+if (tweetsCollection && jobsCollection && jobId && tweets.length > 0) {
+  const now = new Date();
+  const matchedTweetIds = [];
 
-        await tweetsCollection.insertMany(enrichedTweets);
+  for (const tweet of tweets) {
+    const { tweetId, tweeter, textContent, datetime, statusLink } = tweet;
 
-        const count = await tweetsCollection.countDocuments({ job_id: jobId });
-        if (jobsCollection) {
-          await jobsCollection.updateOne(
-            { job_id: jobId },
-            { $set: { tweets_count: count } },
-          );
-        }
-      }
+    await tweetsCollection.updateOne(
+      { tweetId },
+      {
+        $setOnInsert: {
+          tweetId,
+          tweeter,
+          textContent,
+          datetime,
+          statusLink,
+          initial_scanned_at: now,
+        },
+        $set: {
+          last_scanned_at: now,
+        },
+        $push: {
+          history: {
+            scanned_at: now,
+            job_id: jobId,
+            views: tweet.views,
+            likes: tweet.likes,
+            replies: tweet.replies,
+            retweets: tweet.retweets,
+          },
+        },
+      },
+      { upsert: true }
+    );
+
+    matchedTweetIds.push(tweetId);
+  }
+
+  await jobsCollection.updateOne(
+    { job_id: jobId },
+    {
+      $set: {
+        tweets_count: matchedTweetIds.length,
+        matched_tweets: matchedTweetIds,
+      },
+    }
+  );
+}
+
 
       return tweets;
     } catch (err) {
@@ -199,53 +227,7 @@ async function searchTwitterCore({
   const options = { screen_name, keyword, start_date, end_date };
   const proxyServer = process.env.HTTP_PROXY || null;
 
-  const launchArgs = ["--no-sandbox", "--disable-setuid-sandbox"];
-  if (proxyServer) {
-    const proxyUrl = new URL(proxyServer);
-    const proxyHostPort = `${proxyUrl.hostname}:${proxyUrl.port}`;
-    launchArgs.push(`--proxy-server=${proxyHostPort}`);
-  }
-
-  const browser = await puppeteer.launch({
-    headless: true,
-    args: launchArgs,
-  });
-
-  const page = await browser.newPage();
-
-  await page.setUserAgent(
-    "Mozilla/5.0 (iPhone; CPU iPhone OS 14_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/14.0 Mobile/15E148 Safari/604.1",
-  );
-
-  await page.setRequestInterception(true);
-
-  page.on("request", (request) => {
-    const resourceType = request.resourceType();
-    const url = request.url();
-
-    if (
-      ["image", "stylesheet", "font", "media", "other"].includes(resourceType)
-    ) {
-      request.abort();
-    } else {
-      request.continue();
-    }
-  });
-
-  await page.setViewport({ width: 375, height: 812 });
-
-  if (proxyServer && proxyServer.includes("@")) {
-    const proxyUrl = new URL(proxyServer);
-    await page.authenticate({
-      username: proxyUrl.username,
-      password: proxyUrl.password,
-    });
-  }
-
-  const cookies = JSON.parse(
-    await fs.readFile("./src/cookies/cookies_KpengFun.json", "utf-8"),
-  );
-  await page.setCookie(...cookies);
+  const { browser, page } = await launchBrowserWithCookies();
 
   const keywordsQuery = Array.isArray(keyword)
     ? `(${keyword.join(" OR ")})`
@@ -330,7 +312,7 @@ async function searchTwitterCore({
   let lastArticleCount = 0;
   const seenTweetIds = new Set(tweets.map((t) => t.tweetId));
   let noArticleGrowthCounter = 0;
-  const maxNoGrowthScrolls = 5;
+  const maxNoGrowthScrolls = 12;
 
   while (true) {
     const atBottom = await gentleScroll(page);

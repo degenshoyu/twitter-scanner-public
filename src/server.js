@@ -5,11 +5,12 @@ import bodyParser from "body-parser";
 import puppeteer from "puppeteer-extra";
 import { searchTwitter } from "./scanner/searchTweets.js";
 import { batchSearchTwitter } from "./scanner/batchRunner.js";
+import { createOrReuseJob } from "./utils/jobUtils.js";
 import fs from "fs/promises";
 import path from "path";
 import dotenv from "dotenv";
 import { v4 as uuidv4 } from "uuid";
-import { logWithTimestamp } from "./utils.js";
+import { logWithTimestamp } from "./utils/utils.js";
 import { MongoClient } from "mongodb";
 import pLimit from "p-limit";
 
@@ -72,21 +73,30 @@ app.post("/search", async (req, res) => {
     return res.status(400).json({ error: "Missing required fields" });
   }
 
-  const jobId = `search_${Date.now()}_${uuidv4()}`;
-  await jobsCollection.insertOne({
-    job_id: jobId,
+  const { job_id, reused, job_doc } = await createOrReuseJob({
     type: "search",
-    status: "queued",
     params: req.body,
-    created_at: new Date(),
+    jobsCollection,
   });
 
-  res.json({ success: true, job_id: jobId });
+  if (reused) {
+    return res.json({
+      success: true,
+      job_id,
+      reused: true,
+      next_possible_request: new Date(
+        new Date(job_doc.created_at).getTime() + 60 * 60 * 1000,
+      ).toISOString(),
+      message: "Reused recent job. Wait at least 1 hour for new data.",
+    });
+  }
+
+  res.json({ success: true, job_id, reused: false });
 
   (async () => {
     try {
       await jobsCollection.updateOne(
-        { job_id: jobId },
+        { job_id },
         { $set: { status: "processing" } },
       );
       const tweets = await globalLimiter(() =>
@@ -94,16 +104,16 @@ app.post("/search", async (req, res) => {
           { screen_name, keyword, start_date, end_date },
           tweetsCollection,
           jobsCollection,
-          jobId,
+          job_id,
         ),
       );
       await jobsCollection.updateOne(
-        { job_id: jobId },
+        { job_id },
         { $set: { status: "completed", tweets_count: tweets.length } },
       );
     } catch (err) {
       await jobsCollection.updateOne(
-        { job_id: jobId },
+        { job_id },
         { $set: { status: "failed", error: err.message } },
       );
     }
@@ -116,23 +126,33 @@ app.post("/batch-search", async (req, res) => {
     return res.status(400).json({ error: "Missing required fields" });
   }
 
-  const jobId = `batch_${Date.now()}_${uuidv4()}`;
-  await jobsCollection.insertOne({
-    job_id: jobId,
+  const { job_id, reused, job_doc } = await createOrReuseJob({
     type: "batch",
-    status: "queued",
     params: req.body,
-    created_at: new Date(),
+    jobsCollection,
   });
 
-  res.json({ success: true, job_id: jobId });
+  if (reused) {
+    return res.json({
+      success: true,
+      job_id,
+      reused: true,
+      next_possible_request: new Date(
+        new Date(job_doc.created_at).getTime() + 60 * 60 * 1000,
+      ).toISOString(),
+      message: "Reused recent batch job. Wait at least 1 hour for new data.",
+    });
+  }
+
+  res.json({ success: true, job_id, reused: false });
 
   (async () => {
     try {
       await jobsCollection.updateOne(
-        { job_id: jobId },
+        { job_id },
         { $set: { status: "processing" } },
       );
+
       let totalTweets = 0;
 
       for (const name of screen_name) {
@@ -141,19 +161,19 @@ app.post("/batch-search", async (req, res) => {
             { screen_name: name, keyword, start_date, end_date },
             tweetsCollection,
             jobsCollection,
-            jobId,
+            job_id,
           ),
         );
         totalTweets += tweets.length;
       }
 
       await jobsCollection.updateOne(
-        { job_id: jobId },
+        { job_id },
         { $set: { status: "completed", tweets_count: totalTweets } },
       );
     } catch (err) {
       await jobsCollection.updateOne(
-        { job_id: jobId },
+        { job_id },
         { $set: { status: "failed", error: err.message } },
       );
     }
@@ -175,13 +195,35 @@ app.get("/job/:jobId", async (req, res) => {
     start_date: job.params?.start_date,
     end_date: job.params?.end_date,
     tweets_count: job.tweets_count || 0,
-    tweets: [], // 默认空数组，适用于非 completed 状态
+    tweets: [],
     ...(job.error && { error: job.error }),
   };
 
   if (job.status === "completed") {
-    const tweets = await tweetsCollection.find({ job_id: jobId }).toArray();
-    response.tweets = tweets;
+    const tweetIds = job.matched_tweets || [];
+    const tweets = tweetIds.length
+      ? await tweetsCollection.find({ tweetId: { $in: tweetIds } }).toArray()
+      : [];
+
+    response.tweets = tweets.map((t, idx) => {
+      const scan = (t.history || []).find((h) => h.job_id === job.job_id) || {};
+      return {
+        _id: t._id,
+        tweetId: t.tweetId,
+        tweeter: t.tweeter,
+        textContent: t.textContent,
+        datetime: t.datetime,
+        statusLink: t.statusLink,
+        initial_scanned_at: t.initial_scanned_at,
+        last_scanned_at: t.last_scanned_at,
+        tweetNumber: scan.tweetNumber || idx + 1,
+        views: scan.views,
+        likes: scan.likes,
+        replies: scan.replies,
+        retweets: scan.retweets,
+        history: t.history || [],
+      };
+    });
   } else if (job.status === "failed") {
     response.message = "Job failed during execution.";
   } else if (job.status === "processing") {

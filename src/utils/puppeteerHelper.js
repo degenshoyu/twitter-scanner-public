@@ -1,0 +1,47 @@
+import puppeteer from "puppeteer-extra";
+import StealthPlugin from "puppeteer-extra-plugin-stealth";
+import fs from "fs/promises";
+import { pickCookieFile } from "./cookieManager.js";
+import { logWithTimestamp } from "./utils.js";
+
+puppeteer.use(StealthPlugin());
+
+export async function launchBrowserWithCookies({
+  cookiesPath = null,
+  wsEndpoint = null,
+} = {}) {
+  if (!cookiesPath) {
+    cookiesPath = await pickCookieFile();
+  }
+
+  logWithTimestamp(`🍪 Using cookies from: ${cookiesPath}`);
+
+  if (wsEndpoint?.startsWith("ws")) {
+    const browser = await puppeteer.connect({ browserWSEndpoint: wsEndpoint });
+    const page = await browser.newPage();
+    return { browser, page };
+  }
+
+  const proxyServer = process.env.HTTP_PROXY || null;
+  const launchArgs = ["--no-sandbox", "--disable-setuid-sandbox"];
+  if (proxyServer) {
+    const proxyUrl = new URL(proxyServer);
+    launchArgs.push(`--proxy-server=${proxyUrl.hostname}:${proxyUrl.port}`);
+  }
+
+  const browser = await puppeteer.launch({ headless: true, args: launchArgs });
+  const page = await browser.newPage();
+
+  if (proxyServer?.includes("@")) {
+    const proxyUrl = new URL(proxyServer);
+    await page.authenticate({
+      username: proxyUrl.username,
+      password: proxyUrl.password,
+    });
+  }
+
+  const cookies = JSON.parse(await fs.readFile(cookiesPath, "utf-8"));
+  await page.setCookie(...cookies);
+
+  return { browser, page };
+}
