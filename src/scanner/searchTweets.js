@@ -141,65 +141,81 @@ export async function searchTwitter(
 ) {
   const maxRetries = 3;
   let attempt = 0;
+  let tweetIds = [];
+  let tweets = [];
 
   const searchUrl = buildSearchUrl(options);
   const proxyServer = process.env.HTTP_PROXY || null;
 
   while (attempt < maxRetries) {
     try {
-      const tweets = await searchTwitterCore(options);
+      tweets = await searchTwitterCore(options);
 
-if (tweetsCollection && jobsCollection && jobId && tweets.length > 0) {
-  const now = new Date();
-  const matchedTweetIds = [];
+      logWithTimestamp(`💾 Saving ${tweets.length} tweets...`);
+      const now = new Date();
 
-  for (const tweet of tweets) {
-    const { tweetId, tweeter, textContent, datetime, statusLink } = tweet;
+      if (tweetsCollection && jobsCollection && jobId && tweets.length > 0) {
+        tweetIds = [];
 
-    await tweetsCollection.updateOne(
-      { tweetId },
-      {
-        $setOnInsert: {
-          tweetId,
-          tweeter,
-          textContent,
-          datetime,
-          statusLink,
-          initial_scanned_at: now,
-        },
-        $set: {
-          last_scanned_at: now,
-        },
-        $push: {
-          history: {
-            scanned_at: now,
-            job_id: jobId,
-            views: tweet.views,
-            likes: tweet.likes,
-            replies: tweet.replies,
-            retweets: tweet.retweets,
+        for (const tweet of tweets) {
+          const {
+            tweetId,
+            tweeter,
+            textContent,
+            datetime,
+            statusLink,
+            views,
+            likes,
+            replies,
+            retweets,
+          } = tweet;
+
+          const updateResult = await tweetsCollection.updateOne(
+            { tweetId },
+            {
+              $setOnInsert: {
+                tweetId,
+                tweeter,
+                textContent,
+                datetime,
+                statusLink,
+                initial_scanned_at: now,
+              },
+              $set: {
+                last_scanned_at: now,
+              },
+              $push: {
+                history: {
+                  scanned_at: now,
+                  job_id: jobId,
+                  views,
+                  likes,
+                  replies,
+                  retweets,
+                },
+              },
+            },
+            { upsert: true },
+          );
+
+          tweetIds.push(tweetId);
+        }
+
+        await jobsCollection.updateOne(
+          { job_id: jobId },
+          {
+            $set: {
+              tweets_count: tweetIds.length,
+              matched_tweets: tweetIds,
+            },
           },
-        },
-      },
-      { upsert: true }
-    );
+        );
+      }
 
-    matchedTweetIds.push(tweetId);
-  }
-
-  await jobsCollection.updateOne(
-    { job_id: jobId },
-    {
-      $set: {
-        tweets_count: matchedTweetIds.length,
-        matched_tweets: matchedTweetIds,
-      },
-    }
-  );
-}
-
-
-      return tweets;
+      return {
+        tweets,
+        tweetIds: tweetIds,
+      };
     } catch (err) {
       attempt++;
       logWithTimestamp(
@@ -216,6 +232,10 @@ if (tweetsCollection && jobsCollection && jobId && tweets.length > 0) {
       await sleep(3000 + Math.random() * 2000);
     }
   }
+  return {
+    tweets: [],
+    tweetIds: [],
+  };
 }
 
 async function searchTwitterCore({

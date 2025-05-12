@@ -6,6 +6,7 @@ import puppeteer from "puppeteer-extra";
 import { searchTwitter } from "./scanner/searchTweets.js";
 import { batchSearchTwitter } from "./scanner/batchRunner.js";
 import { createOrReuseJob } from "./utils/jobUtils.js";
+import { scanRetweetersForJob } from "./scanner/scanRetweeters.js";
 import fs from "fs/promises";
 import path from "path";
 import dotenv from "dotenv";
@@ -99,7 +100,7 @@ app.post("/search", async (req, res) => {
         { job_id },
         { $set: { status: "processing" } },
       );
-      const tweets = await globalLimiter(() =>
+      const { tweets, tweetIds } = await globalLimiter(() =>
         searchTwitter(
           { screen_name, keyword, start_date, end_date },
           tweetsCollection,
@@ -109,7 +110,11 @@ app.post("/search", async (req, res) => {
       );
       await jobsCollection.updateOne(
         { job_id },
-        { $set: { status: "completed", tweets_count: tweets.length } },
+        {
+          $set: {
+            status: "completed",
+          },
+        },
       );
     } catch (err) {
       await jobsCollection.updateOne(
@@ -154,9 +159,10 @@ app.post("/batch-search", async (req, res) => {
       );
 
       let totalTweets = 0;
+      let allTweetIds = [];
 
       for (const name of screen_name) {
-        const tweets = await globalLimiter(() =>
+        const { tweets, tweetIds } = await globalLimiter(() =>
           searchTwitter(
             { screen_name: name, keyword, start_date, end_date },
             tweetsCollection,
@@ -164,12 +170,17 @@ app.post("/batch-search", async (req, res) => {
             job_id,
           ),
         );
-        totalTweets += tweets.length;
+        totalTweets += tweetIds.length;
+        allTweetIds.push(...tweetIds);
       }
 
       await jobsCollection.updateOne(
         { job_id },
-        { $set: { status: "completed", tweets_count: totalTweets } },
+        {
+          $set: {
+            status: "completed",
+          },
+        },
       );
     } catch (err) {
       await jobsCollection.updateOne(
@@ -191,6 +202,7 @@ app.get("/job/:jobId", async (req, res) => {
   const response = {
     job_id: job.job_id,
     status: job.status,
+    screen_name: job.params?.screen_name || null,
     keyword: job.params?.keyword || null,
     start_date: job.params?.start_date,
     end_date: job.params?.end_date,
@@ -221,6 +233,7 @@ app.get("/job/:jobId", async (req, res) => {
         likes: scan.likes,
         replies: scan.replies,
         retweets: scan.retweets,
+        retweeters: t.retweeters || [],
         history: t.history || [],
       };
     });
@@ -231,6 +244,30 @@ app.get("/job/:jobId", async (req, res) => {
   }
 
   res.json(response);
+});
+
+app.post("/job/retweeters", async (req, res) => {
+  const { job_id } = req.body;
+  if (!job_id) return res.status(400).json({ error: "Missing job_id" });
+
+  const retweet_job_id = `retweet_${Date.now()}_${uuidv4()}`;
+
+  logWithTimestamp(`📩 Retweet scan requested for job_id=${job_id}, assigned ${retweet_job_id}`);
+
+  setImmediate(async () => {
+    try {
+      await scanRetweetersForJob(db, job_id, retweet_job_id);
+    } catch (err) {
+      logWithTimestamp(`❌ Retweeter scan failed (${retweet_job_id}): ${err.message}`);
+    }
+  });
+
+  return res.json({
+    success: true,
+    job_id,
+    retweet_job_id,
+    message: "Retweeter scan started in background",
+  });
 });
 
 app.get("/status", (req, res) => {
