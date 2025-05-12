@@ -92,7 +92,7 @@
     <h3>2️⃣ Check Job Result</h3>
     <label>Job ID</label>
     <input type="text" id="jobId" placeholder="Paste job ID here to view result" />
-
+    <button onclick="scanRetweeters()">📢 Scan Retweeters</button>
     <button onclick="checkJob()">Check Job</button>
   </div>
 
@@ -191,7 +191,7 @@
       }
 
       const tweets = data.tweets;
-      
+
       const headers = CSV_HEADERS;
 
       const jobId = data.job_id || "";
@@ -218,6 +218,32 @@
       a.click();
       URL.revokeObjectURL(url);
     }
+
+    function scanRetweeters() {
+  const token = document.getElementById('authToken').value;
+  const jobId = document.getElementById('jobId').value;
+
+  if (!jobId) {
+    alert("⚠️ Please enter a job ID first.");
+    return;
+  }
+
+  fetch(`${baseUrl}/job/retweeters`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${token}`
+    },
+    body: JSON.stringify({ job_id: jobId })
+  })
+  .then(res => res.json())
+  .then(data => {
+    document.getElementById('output').textContent = JSON.stringify(data, null, 2);
+  })
+  .catch(err => {
+    document.getElementById('output').textContent = "❌ Error: " + err;
+  });
+}
   </script>
 </body>
 </html>
