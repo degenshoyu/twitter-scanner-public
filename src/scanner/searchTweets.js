@@ -2,6 +2,7 @@ import { launchBrowserWithCookies } from "../utils/puppeteerHelper.js";
 import { promises as fs } from "fs";
 import path from "path";
 import { buildSearchUrl, logWithTimestamp, sleep } from "../utils/utils.js";
+import { markCookieInvalid } from "../utils/cookieManager.js";
 const outputDir = "./data";
 await fs.mkdir(outputDir, { recursive: true });
 const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
@@ -218,6 +219,9 @@ export async function searchTwitter(
       };
     } catch (err) {
       attempt++;
+      if (options.cookiesPath) {
+        markCookieInvalid(options.cookiesPath);
+      }
       logWithTimestamp(
         `❌ Error on attempt ${attempt}/${maxRetries}: ${err.message}`,
       );

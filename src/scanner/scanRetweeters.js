@@ -2,6 +2,7 @@ import fs from "fs";
 import path from "path";
 import { launchBrowserWithCookies } from "../utils/puppeteerHelper.js";
 import { logWithTimestamp, sleep } from "../utils/utils.js";
+import { pickCookieFile, markCookieInvalid } from "../utils/cookieManager.js";
 import { v4 as uuidv4 } from "uuid";
 
 export async function tweetRetweeters(page, tweetId, tweeter, jobId) {
@@ -16,9 +17,13 @@ export async function tweetRetweeters(page, tweetId, tweeter, jobId) {
 
   while (true) {
     const newUsers = await page.evaluate(() => {
-      return Array.from(document.querySelectorAll('[data-testid="UserCell"] div[dir="ltr"] > span'))
+      return Array.from(
+        document.querySelectorAll(
+          '[data-testid="UserCell"] div[dir="ltr"] > span',
+        ),
+      )
         .map((el) => el.textContent)
-        .filter((text) => text && text.startsWith('@'))
+        .filter((text) => text && text.startsWith("@"))
         .map((text) => text.slice(1));
     });
 
@@ -30,7 +35,9 @@ export async function tweetRetweeters(page, tweetId, tweeter, jobId) {
       }
     }
 
-    logWithTimestamp(`🔁 Scroll ${scrollCount + 1} → New: ${added}, Total: ${seenUsers.size}`);
+    logWithTimestamp(
+      `🔁 Scroll ${scrollCount + 1} → New: ${added}, Total: ${seenUsers.size}`,
+    );
 
     if (added === 0) {
       noGrowthCounter++;
@@ -74,7 +81,16 @@ export async function scanRetweetersForJob(db, tweetJobId, retweetJobId) {
   if (!tweetIds.length) throw new Error("No tweets in job");
 
   logWithTimestamp(`🚀 Starting retweeter scan job: ${retweetJobId}`);
-  const { browser, page } = await launchBrowserWithCookies();
+
+  const cookiesPath = await pickCookieFile();
+
+  let browser, page;
+  try {
+    ({ browser, page } = await launchBrowserWithCookies({ cookiesPath }));
+  } catch (err) {
+    markCookieInvalid(cookiesPath);
+    throw err;
+  }
 
   for (const tweetId of tweetIds) {
     const tweet = await tweetsCol.findOne({ tweetId });

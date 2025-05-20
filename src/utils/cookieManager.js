@@ -2,7 +2,8 @@ import fs from "fs/promises";
 import path from "path";
 
 const COOKIE_DIR = "./src/cookies/";
-const usageMap = {}; 
+const usageMap = {};
+const failMap = {};
 
 export async function getAllCookiesFiles() {
   const files = await fs.readdir(COOKIE_DIR);
@@ -11,7 +12,12 @@ export async function getAllCookiesFiles() {
 
 function weightedRandom(items) {
   const maxUsage = Math.max(...items.map((i) => i.usage || 0), 1);
-  const weights = items.map((i) => maxUsage + 1 - (i.usage || 0));
+
+  const weights = items.map((i) => {
+    const failPenalty = (i.fail || 0) * 5;
+    return Math.max(1, maxUsage + 1 - (i.usage || 0) - failPenalty);
+  });
+
   const total = weights.reduce((a, b) => a + b, 0);
   const r = Math.random() * total;
 
@@ -28,10 +34,15 @@ export async function pickCookieFile() {
   const candidates = files.map((f) => ({
     name: f,
     usage: usageMap[f] || 0,
+    fail: failMap[f] || 0,
   }));
 
   const picked = weightedRandom(candidates);
   usageMap[picked.name] = (usageMap[picked.name] || 0) + 1;
-
   return path.join(COOKIE_DIR, picked.name);
+}
+
+export function markCookieInvalid(cookiesPath) {
+  const name = path.basename(cookiesPath);
+  failMap[name] = (failMap[name] || 0) + 1;
 }
