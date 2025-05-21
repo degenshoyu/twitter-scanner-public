@@ -3,6 +3,7 @@ import { promises as fs } from "fs";
 import path from "path";
 import { buildSearchUrl, logWithTimestamp, sleep } from "../utils/utils.js";
 import { markCookieInvalid } from "../utils/cookieManager.js";
+
 const outputDir = "./data";
 await fs.mkdir(outputDir, { recursive: true });
 const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
@@ -145,7 +146,6 @@ export async function searchTwitter(
   let tweetIds = [];
   let tweets = [];
 
-  const searchUrl = buildSearchUrl(options);
   const proxyServer = process.env.HTTP_PROXY || null;
 
   while (attempt < maxRetries) {
@@ -249,6 +249,10 @@ async function searchTwitterCore({
   end_date,
 }) {
   const options = { screen_name, keyword, start_date, end_date };
+
+  const searchUrlLive = buildSearchUrl({ ...options, useLive: true });
+  const searchUrlPlain = buildSearchUrl({ ...options, useLive: false });
+
   const proxyServer = process.env.HTTP_PROXY || null;
 
   const { browser, page } = await launchBrowserWithCookies();
@@ -257,9 +261,12 @@ async function searchTwitterCore({
     ? `(${keyword.join(" OR ")})`
     : keyword;
 
-  const searchUrl = buildSearchUrl(options);
-
-  logWithTimestamp(`🔍 Searching: ${searchUrl}`);
+  logWithTimestamp(`🔍 Searching (live): ${searchUrlLive}`, {
+    screen_name,
+    keyword,
+    start_date,
+    end_date,
+  });
 
   /*
   await page.goto("https://api.ipify.org?format=json", {
@@ -269,7 +276,20 @@ async function searchTwitterCore({
   console.log("🌐 Current IP info:", content);
 */
 
-  await page.goto(searchUrl, { waitUntil: "networkidle2", timeout: 60000 });
+  await page.goto(searchUrlLive, { waitUntil: "networkidle2", timeout: 60000 });
+
+  let tweets = await scrapeTweets(page);
+
+  if (tweets.length === 0) {
+    logWithTimestamp(
+      "🔁 Live mode found no tweets, retrying without &f=live...",
+    );
+    await page.goto(searchUrlPlain, {
+      waitUntil: "networkidle2",
+      timeout: 60000,
+    });
+    tweets = await scrapeTweets(page);
+  }
 
   const pageTitle = await page.title();
   const bodyText = await page.evaluate(() => document.body.innerText);
@@ -315,7 +335,7 @@ async function searchTwitterCore({
 
   await page.waitForSelector("article", { timeout: 30000 });
 
-  let tweets = await scrapeTweets(page);
+  tweets = await scrapeTweets(page);
 
   const rawHtml = await page.content();
   await fs.writeFile(`./data/rawPage_${timestamp}.html`, rawHtml);
