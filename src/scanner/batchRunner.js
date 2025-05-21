@@ -6,6 +6,9 @@ export async function batchSearchTwitter({
   keyword,
   start_date,
   end_date,
+  tweetsCollection,
+  jobsCollection,
+  job_id,
 }) {
   const resultsSummary = [];
 
@@ -15,16 +18,16 @@ export async function batchSearchTwitter({
         `🚀 Searching for @${name} with keywords: ${keyword.join(", ")}`,
       );
 
-      const tweets = await searchTwitter({
-        screen_name: name,
-        keyword,
-        start_date,
-        end_date,
-      });
+      const { tweets, tweetIds } = await searchTwitter(
+        { screen_name: name, keyword, start_date, end_date },
+        tweetsCollection,
+        jobsCollection,
+        job_id,
+      );
 
       resultsSummary.push({
         screen_name: name,
-        tweets_collected: tweets.length,
+        tweets_collected: tweetIds.length,
         success: true,
       });
     } catch (err) {
