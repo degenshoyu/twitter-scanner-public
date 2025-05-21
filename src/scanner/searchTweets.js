@@ -205,9 +205,11 @@ export async function searchTwitter(
         await jobsCollection.updateOne(
           { job_id: jobId },
           {
+            $addToSet: {
+              matched_tweets: { $each: tweetIds },
+            },
             $set: {
-              tweets_count: tweetIds.length,
-              matched_tweets: tweetIds,
+              last_updated_at: new Date(),
             },
           },
         );
