@@ -215,6 +215,7 @@ export async function searchTwitter(
             },
             $set: {
               last_updated_at: new Date(),
+              tweets_count: tweetIds.length,
             },
           },
         );
