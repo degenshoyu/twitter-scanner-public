@@ -40,8 +40,13 @@ export async function launchBrowserWithCookies({
     });
   }
 
+  try {
   const cookies = JSON.parse(await fs.readFile(cookiesPath, "utf-8"));
   await page.setCookie(...cookies);
+} catch (err) {
+  logWithTimestamp(`❌ Failed to load/set cookies from ${cookiesPath}: ${err.message}`);
+  throw err; 
+}
 
   return { browser, page };
 }

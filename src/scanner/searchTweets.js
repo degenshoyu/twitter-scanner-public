@@ -1,7 +1,12 @@
 import { launchBrowserWithCookies } from "../utils/puppeteerHelper.js";
 import { promises as fs } from "fs";
 import path from "path";
-import { buildSearchUrl, logWithTimestamp, sleep } from "../utils/utils.js";
+import {
+  buildSearchUrl,
+  logWithTimestamp,
+  sleep,
+  gotoSafe,
+} from "../utils/utils.js";
 import { markCookieInvalid } from "../utils/cookieManager.js";
 
 const outputDir = "./data";
@@ -251,26 +256,30 @@ async function searchTwitterCore({
   end_date,
 }) {
   const options = { screen_name, keyword, start_date, end_date };
+  let browser, page;
 
-  const searchUrlLive = buildSearchUrl({ ...options, useLive: true });
-  const searchUrlPlain = buildSearchUrl({ ...options, useLive: false });
+  try {
+    const result = await launchBrowserWithCookies();
+    browser = result.browser;
+    page = result.page;
 
-  const proxyServer = process.env.HTTP_PROXY || null;
+    const searchUrlLive = buildSearchUrl({ ...options, useLive: true });
+    const searchUrlPlain = buildSearchUrl({ ...options, useLive: false });
 
-  const { browser, page } = await launchBrowserWithCookies();
+    const proxyServer = process.env.HTTP_PROXY || null;
 
-  const keywordsQuery = Array.isArray(keyword)
-    ? `(${keyword.join(" OR ")})`
-    : keyword;
+    const keywordsQuery = Array.isArray(keyword)
+      ? `(${keyword.join(" OR ")})`
+      : keyword;
 
-  logWithTimestamp(`🔍 Searching (live): ${searchUrlLive}`, {
-    screen_name,
-    keyword,
-    start_date,
-    end_date,
-  });
+    logWithTimestamp(`🔍 Searching (live): ${searchUrlLive}`, {
+      screen_name,
+      keyword,
+      start_date,
+      end_date,
+    });
 
-  /*
+    /*
   await page.goto("https://api.ipify.org?format=json", {
     waitUntil: "networkidle2",
   });
@@ -278,160 +287,169 @@ async function searchTwitterCore({
   console.log("🌐 Current IP info:", content);
 */
 
-  await page.goto(searchUrlLive, { waitUntil: "networkidle2", timeout: 60000 });
+    await gotoSafe(page, searchUrlLive, 25000);
 
-  let tweets = await scrapeTweets(page);
+    let tweets = await scrapeTweets(page);
 
-  if (tweets.length === 0) {
-    logWithTimestamp(
-      "🔁 Live mode found no tweets, retrying without &f=live...",
-    );
-    await page.goto(searchUrlPlain, {
-      waitUntil: "networkidle2",
-      timeout: 60000,
-    });
-    tweets = await scrapeTweets(page);
-  }
-
-  const pageTitle = await page.title();
-  const bodyText = await page.evaluate(() => document.body.innerText);
-
-  if (
-    pageTitle.includes("Access Denied") ||
-    bodyText.includes("help us keep your account safe") ||
-    bodyText.includes("captcha") ||
-    bodyText.includes("verify")
-  ) {
-    await browser.close();
-    throw new Error("Blocked, CAPTCHA triggered, or Access Denied");
-  }
-
-  try {
-    await page.evaluate(() => {
-      const btns = Array.from(document.querySelectorAll("span"));
-      btns.forEach((btn) => {
-        if (
-          btn.innerText.includes("Accept all cookies") ||
-          btn.innerText.includes("Not now")
-        ) {
-          btn.click();
-        }
-      });
-    });
-  } catch (err) {
-    logWithTimestamp("No popup to close.");
-  }
-
-  const emptyStateFound = await page
-    .waitForSelector('[data-testid="emptyState"]', { timeout: 2000 })
-    .then(() => true)
-    .catch(() => false);
-
-  if (emptyStateFound) {
-    logWithTimestamp(
-      `🛑 No tweets found for @${screen_name} between ${start_date} and ${end_date}.`,
-    );
-    await browser.close();
-    return [];
-  }
-
-  await page.waitForSelector("article", { timeout: 30000 });
-
-  tweets = await scrapeTweets(page);
-
-  const rawHtml = await page.content();
-  await fs.writeFile(`./data/rawPage_${timestamp}.html`, rawHtml);
-
-  const invalids = tweets.filter((t) => t.__invalid);
-  if (invalids.length > 0) {
-    const invalidPath = path.join(outputDir, `invalid_${timestamp}.json`);
-    await fs.writeFile(invalidPath, JSON.stringify(invalids, null, 2));
-    logWithTimestamp(
-      `⚠️ Saved ${invalids.length} invalid tweets to ${invalidPath}`,
-    );
-  }
-
-  logWithTimestamp(`📄 Initial tweets: ${tweets.length}`);
-
-  let scrollCount = 0;
-  let noNewTweetsCounter = 0;
-  let lastArticleCount = 0;
-  const seenTweetIds = new Set(tweets.map((t) => t.tweetId));
-  let noArticleGrowthCounter = 0;
-  const maxNoGrowthScrolls = 12;
-
-  while (true) {
-    const atBottom = await gentleScroll(page);
-    await maybeSlightScrollUp(page);
-
-    const newTweets = await scrapeTweets(page);
-
-    const trulyNewTweets = newTweets.filter(
-      (t) => !seenTweetIds.has(t.tweetId),
-    );
-
-    if (atBottom && trulyNewTweets.length === 0) {
+    if (tweets.length === 0) {
       logWithTimestamp(
-        "🚀 Detected near bottom and no new tweets, ending early...",
+        "🔁 Live mode found no tweets, retrying without &f=live...",
       );
-      break;
+      await gotoSafe(page, searchUrlPlain, 60000);
+      tweets = await scrapeTweets(page);
     }
 
-    for (const t of trulyNewTweets) {
-      seenTweetIds.add(t.tweetId);
-    }
-
-    logWithTimestamp(`🔍 Raw tweets scraped this scroll: ${newTweets.length}`);
-    logWithTimestamp(`✨ Truly new tweets found: ${trulyNewTweets.length}`);
-    if (trulyNewTweets.length > 0) {
-      logWithTimestamp(
-        `✨ New tweet_ids: [${trulyNewTweets.map((t) => t.tweetId).join(", ")}]`,
-      );
-    } else {
-      logWithTimestamp(`🛑 No truly new tweets found this scroll.`);
-    }
-
-    tweets = tweets.concat(trulyNewTweets);
-
-    await fs.writeFile(
-      outputPath,
-      JSON.stringify(
-        Array.from(new Map(tweets.map((t) => [t.tweetId, t])).values()),
-        null,
-        2,
-      ),
-    );
-
-    logWithTimestamp(`💾 Saved ${tweets.length} total unique tweets.`);
-
-    const currentArticleCount = await page.evaluate(
-      () => document.querySelectorAll("article").length,
-    );
-
-    if (currentArticleCount <= lastArticleCount) {
-      noArticleGrowthCounter++;
-    } else {
-      noArticleGrowthCounter = 0;
-    }
-
-    lastArticleCount = currentArticleCount;
+    const pageTitle = await page.title();
+    const bodyText = await page.evaluate(() => document.body.innerText);
 
     if (
-      noArticleGrowthCounter >= maxNoGrowthScrolls &&
-      (await isEndOfResults(page, lastArticleCount))
+      pageTitle.includes("Access Denied") ||
+      bodyText.includes("help us keep your account safe") ||
+      bodyText.includes("captcha") ||
+      bodyText.includes("verify")
     ) {
-      logWithTimestamp("✅ No article growth for multiple scrolls, ending...");
-      break;
+      await browser.close();
+      throw new Error("Blocked, CAPTCHA triggered, or Access Denied");
     }
 
-    scrollCount++;
-    if (scrollCount >= 200) {
-      logWithTimestamp("🚫 Max scrolls reached. Stopping scroll.");
-      break;
+    try {
+      await page.evaluate(() => {
+        const btns = Array.from(document.querySelectorAll("span"));
+        btns.forEach((btn) => {
+          if (
+            btn.innerText.includes("Accept all cookies") ||
+            btn.innerText.includes("Not now")
+          ) {
+            btn.click();
+          }
+        });
+      });
+    } catch (err) {
+      logWithTimestamp("No popup to close.");
+    }
+
+    const emptyStateFound = await page
+      .waitForSelector('[data-testid="emptyState"]', { timeout: 2000 })
+      .then(() => true)
+      .catch(() => false);
+
+    if (emptyStateFound) {
+      logWithTimestamp(
+        `🛑 No tweets found for @${screen_name} between ${start_date} and ${end_date}.`,
+      );
+      await browser.close();
+      return [];
+    }
+
+    await page.waitForSelector("article", { timeout: 30000 });
+
+    tweets = await scrapeTweets(page);
+
+    const rawHtml = await page.content();
+    await fs.writeFile(`./data/rawPage_${timestamp}.html`, rawHtml);
+
+    const invalids = tweets.filter((t) => t.__invalid);
+    if (invalids.length > 0) {
+      const invalidPath = path.join(outputDir, `invalid_${timestamp}.json`);
+      await fs.writeFile(invalidPath, JSON.stringify(invalids, null, 2));
+      logWithTimestamp(
+        `⚠️ Saved ${invalids.length} invalid tweets to ${invalidPath}`,
+      );
+    }
+
+    logWithTimestamp(`📄 Initial tweets: ${tweets.length}`);
+
+    let scrollCount = 0;
+    let noNewTweetsCounter = 0;
+    let lastArticleCount = 0;
+    const seenTweetIds = new Set(tweets.map((t) => t.tweetId));
+    let noArticleGrowthCounter = 0;
+    const maxNoGrowthScrolls = 12;
+
+    while (true) {
+      const atBottom = await gentleScroll(page);
+      await maybeSlightScrollUp(page);
+
+      const newTweets = await scrapeTweets(page);
+
+      const trulyNewTweets = newTweets.filter(
+        (t) => !seenTweetIds.has(t.tweetId),
+      );
+
+      if (atBottom && trulyNewTweets.length === 0) {
+        logWithTimestamp(
+          "🚀 Detected near bottom and no new tweets, ending early...",
+        );
+        break;
+      }
+
+      for (const t of trulyNewTweets) {
+        seenTweetIds.add(t.tweetId);
+      }
+
+      logWithTimestamp(
+        `🔍 Raw tweets scraped this scroll: ${newTweets.length}`,
+      );
+      logWithTimestamp(`✨ Truly new tweets found: ${trulyNewTweets.length}`);
+      if (trulyNewTweets.length > 0) {
+        logWithTimestamp(
+          `✨ New tweet_ids: [${trulyNewTweets.map((t) => t.tweetId).join(", ")}]`,
+        );
+      } else {
+        logWithTimestamp(`🛑 No truly new tweets found this scroll.`);
+      }
+
+      tweets = tweets.concat(trulyNewTweets);
+
+      await fs.writeFile(
+        outputPath,
+        JSON.stringify(
+          Array.from(new Map(tweets.map((t) => [t.tweetId, t])).values()),
+          null,
+          2,
+        ),
+      );
+
+      logWithTimestamp(`💾 Saved ${tweets.length} total unique tweets.`);
+
+      const currentArticleCount = await page.evaluate(
+        () => document.querySelectorAll("article").length,
+      );
+
+      if (currentArticleCount <= lastArticleCount) {
+        noArticleGrowthCounter++;
+      } else {
+        noArticleGrowthCounter = 0;
+      }
+
+      lastArticleCount = currentArticleCount;
+
+      if (
+        noArticleGrowthCounter >= maxNoGrowthScrolls &&
+        (await isEndOfResults(page, lastArticleCount))
+      ) {
+        logWithTimestamp(
+          "✅ No article growth for multiple scrolls, ending...",
+        );
+        break;
+      }
+
+      scrollCount++;
+      if (scrollCount >= 200) {
+        logWithTimestamp("🚫 Max scrolls reached. Stopping scroll.");
+        break;
+      }
+    }
+
+    await browser.close();
+
+    return tweets;
+  } catch (err) {
+    logWithTimestamp(`❌ searchTwitterCore failed: ${err.message}`);
+    throw err;
+  } finally {
+    if (browser) {
+      await browser.close().catch(() => {});
     }
   }
-
-  await browser.close();
-
-  return tweets;
 }

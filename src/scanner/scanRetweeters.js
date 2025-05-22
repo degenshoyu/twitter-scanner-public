@@ -3,12 +3,14 @@ import path from "path";
 import { launchBrowserWithCookies } from "../utils/puppeteerHelper.js";
 import { logWithTimestamp, sleep } from "../utils/utils.js";
 import { pickCookieFile, markCookieInvalid } from "../utils/cookieManager.js";
+import { gotoSafe } from "../utils/utils.js";
 import { v4 as uuidv4 } from "uuid";
 
 export async function tweetRetweeters(page, tweetId, tweeter, jobId) {
   const url = `https://x.com/${tweeter}/status/${tweetId}/retweets`;
   logWithTimestamp(`👀 Opening retweet page: ${url}`);
-  await page.goto(url, { waitUntil: "domcontentloaded", timeout: 60000 });
+
+  await gotoSafe(page, url, 60000);
 
   const seenUsers = new Set();
   let scrollCount = 0;

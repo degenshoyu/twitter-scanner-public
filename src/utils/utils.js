@@ -26,3 +26,18 @@ export function buildSearchUrl({
   return url;
 }
 
+export async function gotoSafe(page, url, timeout = 25000, retries = 2) {
+  let lastErr;
+  for (let i = 0; i <= retries; i++) {
+    try {
+      await page.goto(url, { waitUntil: "networkidle2", timeout });
+      return;
+    } catch (err) {
+      lastErr = err;
+      logWithTimestamp(`❌ GOTO attempt ${i + 1} failed: ${err.message}`);
+      await sleep(2000 + Math.random() * 2000);
+    }
+  }
+  throw new Error(`GOTO failed after ${retries + 1} tries: ${url}`);
+}
+
