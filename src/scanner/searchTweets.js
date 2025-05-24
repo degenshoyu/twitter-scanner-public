@@ -248,7 +248,6 @@ export async function searchTwitter(
       logWithTimestamp(
         `❌ Error on attempt ${attempt}/${maxRetries}: ${err.message}`,
       );
-      logWithTimestamp(`🔗 Last tried URL: ${searchUrl}`);
       if (proxyServer) {
         logWithTimestamp(`🌐 Using proxy: ${proxyServer}`);
       }
