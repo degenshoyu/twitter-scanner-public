@@ -7,7 +7,7 @@ import {
   sleep,
   gotoSafe,
 } from "../utils/utils.js";
-import { markCookieInvalid } from "../utils/cookieManager.js";
+import { markCookieInvalid, pickCookieFile } from "../utils/cookieManager.js";
 
 const outputDir = "./data";
 await fs.mkdir(outputDir, { recursive: true });
@@ -154,8 +154,23 @@ export async function searchTwitter(
   const proxyServer = process.env.HTTP_PROXY || null;
 
   while (attempt < maxRetries) {
+    let browser, page;
     try {
-      tweets = await searchTwitterCore(options);
+      const cookiesPath = await pickCookieFile();
+      options.cookiesPath = cookiesPath;
+
+      try {
+        const result = await launchBrowserWithCookies({ cookiesPath });
+        browser = result.browser;
+        page = result.page;
+
+        tweets = await searchTwitterCore({ ...options, browser, page });
+
+        await browser.close();
+      } catch (err) {
+        if (browser) await browser.close().catch(() => {});
+        throw err;
+      }
 
       logWithTimestamp(`💾 Saving ${tweets.length} tweets...`);
       const now = new Date();
@@ -242,6 +257,8 @@ export async function searchTwitter(
       }
       logWithTimestamp("🔄 Retrying with new browser instance...");
       await sleep(3000 + Math.random() * 2000);
+    } finally {
+      if (browser) await browser.close().catch(() => {});
     }
   }
   return {
@@ -255,14 +272,12 @@ async function searchTwitterCore({
   keyword,
   start_date,
   end_date,
+  browser,
+  page
 }) {
   const options = { screen_name, keyword, start_date, end_date };
-  let browser, page;
 
   try {
-    const result = await launchBrowserWithCookies();
-    browser = result.browser;
-    page = result.page;
 
     const searchUrlLive = buildSearchUrl({ ...options, useLive: true });
     const searchUrlPlain = buildSearchUrl({ ...options, useLive: false });
