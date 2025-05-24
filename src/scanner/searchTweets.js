@@ -272,12 +272,11 @@ async function searchTwitterCore({
   start_date,
   end_date,
   browser,
-  page
+  page,
 }) {
   const options = { screen_name, keyword, start_date, end_date };
 
   try {
-
     const searchUrlLive = buildSearchUrl({ ...options, useLive: true });
     const searchUrlPlain = buildSearchUrl({ ...options, useLive: false });
 
@@ -310,8 +309,38 @@ async function searchTwitterCore({
       logWithTimestamp(
         "🔁 Live mode found no tweets, retrying without &f=live...",
       );
+      logWithTimestamp(`🔍 Retrying with plain search: ${searchUrlPlain}`);
       await gotoSafe(page, searchUrlPlain, 60000);
       tweets = await scrapeTweets(page);
+    }
+
+    if (tweets.length === 0) {
+      const pageTitle = await page.title();
+      const bodyText = await page.evaluate(() => document.body.innerText);
+
+      if (
+        pageTitle.includes("Login") ||
+        pageTitle.includes("Access Denied") ||
+        bodyText.includes("captcha") ||
+        bodyText.includes("verify") ||
+        bodyText.includes("help us keep your account safe")
+      ) {
+        await browser.close();
+        throw new Error("Blocked, redirected, or empty fallback page.");
+      }
+
+      const emptyStateFound = await page
+        .waitForSelector('[data-testid="emptyState"]', { timeout: 2000 })
+        .then(() => true)
+        .catch(() => false);
+
+      if (emptyStateFound) {
+        logWithTimestamp(
+          `🛑 No tweets found for @${screen_name} between ${start_date} and ${end_date}.`,
+        );
+        await browser.close();
+        return [];
+      }
     }
 
     const pageTitle = await page.title();
@@ -355,8 +384,6 @@ async function searchTwitterCore({
       await browser.close();
       return [];
     }
-
-    await page.waitForSelector("article", { timeout: 30000 });
 
     tweets = await scrapeTweets(page);
 
