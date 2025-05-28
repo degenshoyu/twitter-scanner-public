@@ -252,13 +252,17 @@ app.post("/job/retweeters", async (req, res) => {
 
   const retweet_job_id = `retweet_${Date.now()}_${uuidv4()}`;
 
-  logWithTimestamp(`📩 Retweet scan requested for job_id=${job_id}, assigned ${retweet_job_id}`);
+  logWithTimestamp(
+    `[retweet ${retweet_job_id}] [src ${job_id}] 📩 Retweet scan requested.`,
+  );
 
   setImmediate(async () => {
     try {
       await scanRetweetersForJob(db, job_id, retweet_job_id);
     } catch (err) {
-      logWithTimestamp(`❌ Retweeter scan failed (${retweet_job_id}): ${err.message}`);
+      logWithTimestamp(
+        `[retweet ${retweet_job_id}] [src ${job_id}] ❌ Retweeter scan failed: ${err.message}`,
+      );
     }
   });
 

@@ -16,6 +16,7 @@ export async function batchSearchTwitter({
     try {
       logWithTimestamp(
         `🚀 Searching for @${name} with keywords: ${keyword.join(", ")}`,
+        job_id
       );
 
       const { tweets, tweetIds } = await searchTwitter(
@@ -31,7 +32,7 @@ export async function batchSearchTwitter({
         success: true,
       });
     } catch (err) {
-      console.error(`❌ Error searching @${name}:`, err.message);
+      console.error(`❌ [job ${job_id}] Error searching @${name}:`, err.message);
       resultsSummary.push({
         screen_name: name,
         tweets_collected: 0,

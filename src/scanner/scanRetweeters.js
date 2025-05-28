@@ -6,9 +6,19 @@ import { pickCookieFile, markCookieInvalid } from "../utils/cookieManager.js";
 import { gotoSafe } from "../utils/utils.js";
 import { v4 as uuidv4 } from "uuid";
 
-export async function tweetRetweeters(page, tweetId, tweeter, jobId) {
+function logWithJobs(message, retweetJobId, tweetJobId) {
+  logWithTimestamp(`[retweet ${retweetJobId}] [src ${tweetJobId}] ${message}`);
+}
+
+export async function tweetRetweeters(
+  page,
+  tweetId,
+  tweeter,
+  retweetJobId,
+  tweetJobId,
+) {
   const url = `https://x.com/${tweeter}/status/${tweetId}/retweets`;
-  logWithTimestamp(`👀 Opening retweet page: ${url}`);
+  logWithJobs(`👀 Opening retweet page: ${url}`, retweetJobId, tweetJobId);
 
   await gotoSafe(page, url, 60000);
 
@@ -37,8 +47,10 @@ export async function tweetRetweeters(page, tweetId, tweeter, jobId) {
       }
     }
 
-    logWithTimestamp(
+    logWithJobs(
       `🔁 Scroll ${scrollCount + 1} → New: ${added}, Total: ${seenUsers.size}`,
+      retweetJobId,
+      tweetJobId,
     );
 
     if (added === 0) {
@@ -48,7 +60,11 @@ export async function tweetRetweeters(page, tweetId, tweeter, jobId) {
     }
 
     if (noGrowthCounter >= maxNoGrowth) {
-      logWithTimestamp(`✅ No growth for ${maxNoGrowth} scrolls. Done.`);
+      logWithJobs(
+        `✅ No growth for ${maxNoGrowth} scrolls. Done.`,
+        retweetJobId,
+        tweetJobId,
+      );
       break;
     }
 
@@ -57,7 +73,7 @@ export async function tweetRetweeters(page, tweetId, tweeter, jobId) {
 
     scrollCount++;
     if (scrollCount >= 100) {
-      logWithTimestamp(`🚫 Max scrolls reached.`);
+      logWithJobs(`🚫 Max scrolls reached.`, retweetJobId, tweetJobId);
       break;
     }
   }
@@ -65,9 +81,9 @@ export async function tweetRetweeters(page, tweetId, tweeter, jobId) {
   const html = await page.content();
   const dumpDir = path.join("data", "retweeter_dumps");
   fs.mkdirSync(dumpDir, { recursive: true });
-  const dumpPath = path.join(dumpDir, `${jobId}_${tweetId}.html`);
+  const dumpPath = path.join(dumpDir, `${retweetJobId}_${tweetId}.html`);
   fs.writeFileSync(dumpPath, html);
-  logWithTimestamp(`🧾 Dumped HTML to ${dumpPath}`);
+  logWithJobs(`🧾 Dumped HTML to ${dumpPath}`, retweetJobId, tweetJobId);
 
   return [...seenUsers];
 }
@@ -82,7 +98,11 @@ export async function scanRetweetersForJob(db, tweetJobId, retweetJobId) {
   const tweetIds = job.matched_tweets || [];
   if (!tweetIds.length) throw new Error("No tweets in job");
 
-  logWithTimestamp(`🚀 Starting retweeter scan job: ${retweetJobId}`);
+  logWithJobs(
+    `🚀 Starting retweeter scan job: ${retweetJobId}`,
+    retweetJobId,
+    tweetJobId,
+  );
 
   const cookiesPath = await pickCookieFile();
 
@@ -97,7 +117,11 @@ export async function scanRetweetersForJob(db, tweetJobId, retweetJobId) {
   for (const tweetId of tweetIds) {
     const tweet = await tweetsCol.findOne({ tweetId });
     if (!tweet || !tweet.tweeter) {
-      logWithTimestamp(`⚠️ Missing tweet or tweeter for ${tweetId}, skipping.`);
+      logWithJobs(
+        `⚠️ Missing tweet or tweeter for ${tweetId}, skipping.`,
+        retweetJobId,
+        tweetJobId,
+      );
       continue;
     }
 
@@ -107,6 +131,7 @@ export async function scanRetweetersForJob(db, tweetJobId, retweetJobId) {
         tweetId,
         tweet.tweeter,
         retweetJobId,
+        tweetJobId
       );
       await tweetsCol.updateOne(
         { tweetId },
@@ -118,13 +143,25 @@ export async function scanRetweetersForJob(db, tweetJobId, retweetJobId) {
           },
         },
       );
-      logWithTimestamp(`✅ ${tweetId} ← ${retweeters.length} retweeters`);
+      logWithJobs(
+        `✅ ${tweetId} ← ${retweeters.length} retweeters`,
+        retweetJobId,
+        tweetJobId,
+      );
       await sleep(1000 + Math.random() * 1000);
     } catch (err) {
-      logWithTimestamp(`❌ ${tweetId} FAILED: ${err.message}`);
+      logWithJobs(
+        `❌ ${tweetId} FAILED: ${err.message}`,
+        retweetJobId,
+        tweetJobId,
+      );
     }
   }
 
   await browser.close();
-  logWithTimestamp(`🏁 Retweeter scan complete: ${retweetJobId}`);
+  logWithJobs(
+    `🏁 Retweeter scan complete: ${retweetJobId}`,
+    retweetJobId,
+    tweetJobId,
+  );
 }

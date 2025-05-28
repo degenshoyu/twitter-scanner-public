@@ -29,14 +29,14 @@ async function gentleScroll(page) {
   return atBottom;
 }
 
-async function maybeSlightScrollUp(page) {
+async function maybeSlightScrollUp(page, jobId) {
   const shouldScrollUp = Math.random() < 0.2;
   if (shouldScrollUp) {
     await page.evaluate(() => window.scrollBy(0, -window.innerHeight * 0.3));
     await new Promise((resolve) =>
       setTimeout(resolve, 1000 + Math.random() * 2000),
     );
-    logWithTimestamp("🔄 Slight scroll up triggered.");
+    logWithTimestamp("🔄 Slight scroll up triggered.", jobId);
   }
 }
 
@@ -164,7 +164,7 @@ export async function searchTwitter(
         browser = result.browser;
         page = result.page;
 
-        tweets = await searchTwitterCore({ ...options, browser, page });
+        tweets = await searchTwitterCore({ ...options, browser, page, jobId });
 
         await browser.close();
       } catch (err) {
@@ -172,7 +172,7 @@ export async function searchTwitter(
         throw err;
       }
 
-      logWithTimestamp(`💾 Saving ${tweets.length} tweets...`);
+      logWithTimestamp(`💾 Saving ${tweets.length} tweets...`, jobId);
       const now = new Date();
 
       if (tweetsCollection && jobsCollection && jobId && tweets.length > 0) {
@@ -273,6 +273,7 @@ async function searchTwitterCore({
   end_date,
   browser,
   page,
+  jobId,
 }) {
   const options = { screen_name, keyword, start_date, end_date };
 
@@ -286,31 +287,30 @@ async function searchTwitterCore({
       ? `(${keyword.join(" OR ")})`
       : keyword;
 
-    logWithTimestamp(`🔍 Searching (live): ${searchUrlLive}`, {
-      screen_name,
-      keyword,
-      start_date,
-      end_date,
-    });
+    logWithTimestamp(
+      `🔍 Searching (live): ${searchUrlLive} | Params: ${JSON.stringify({
+        screen_name,
+        keyword,
+        start_date,
+        end_date,
+      })}`,
+      jobId,
+    );
 
-    /*
-  await page.goto("https://api.ipify.org?format=json", {
-    waitUntil: "networkidle2",
-  });
-  const content = await page.content();
-  console.log("🌐 Current IP info:", content);
-*/
-
-    await gotoSafe(page, searchUrlLive, 25000);
+    await gotoSafe(page, searchUrlLive, 25000, 2, jobId);
 
     let tweets = await scrapeTweets(page);
 
     if (tweets.length === 0) {
       logWithTimestamp(
         "🔁 Live mode found no tweets, retrying without &f=live...",
+        jobId,
       );
-      logWithTimestamp(`🔍 Retrying with plain search: ${searchUrlPlain}`);
-      await gotoSafe(page, searchUrlPlain, 60000);
+      logWithTimestamp(
+        `🔍 Retrying with plain search: ${searchUrlPlain}`,
+        jobId,
+      );
+      await gotoSafe(page, searchUrlPlain, 60000, 2, jobId);
       tweets = await scrapeTweets(page);
     }
 
@@ -337,6 +337,7 @@ async function searchTwitterCore({
       if (emptyStateFound) {
         logWithTimestamp(
           `🛑 No tweets found for @${screen_name} between ${start_date} and ${end_date}.`,
+          jobId,
         );
         await browser.close();
         return [];
@@ -369,7 +370,7 @@ async function searchTwitterCore({
         });
       });
     } catch (err) {
-      logWithTimestamp("No popup to close.");
+      logWithTimestamp("No popup to close.", jobId);
     }
 
     const emptyStateFound = await page
@@ -380,6 +381,7 @@ async function searchTwitterCore({
     if (emptyStateFound) {
       logWithTimestamp(
         `🛑 No tweets found for @${screen_name} between ${start_date} and ${end_date}.`,
+        jobId,
       );
       await browser.close();
       return [];
@@ -396,10 +398,11 @@ async function searchTwitterCore({
       await fs.writeFile(invalidPath, JSON.stringify(invalids, null, 2));
       logWithTimestamp(
         `⚠️ Saved ${invalids.length} invalid tweets to ${invalidPath}`,
+        jobId,
       );
     }
 
-    logWithTimestamp(`📄 Initial tweets: ${tweets.length}`);
+    logWithTimestamp(`📄 Initial tweets: ${tweets.length}`, jobId);
 
     let scrollCount = 0;
     let noNewTweetsCounter = 0;
@@ -410,7 +413,7 @@ async function searchTwitterCore({
 
     while (true) {
       const atBottom = await gentleScroll(page);
-      await maybeSlightScrollUp(page);
+      await maybeSlightScrollUp(page, jobId);
 
       const newTweets = await scrapeTweets(page);
 
@@ -421,6 +424,7 @@ async function searchTwitterCore({
       if (atBottom && trulyNewTweets.length === 0) {
         logWithTimestamp(
           "🚀 Detected near bottom and no new tweets, ending early...",
+          jobId,
         );
         break;
       }
@@ -431,14 +435,19 @@ async function searchTwitterCore({
 
       logWithTimestamp(
         `🔍 Raw tweets scraped this scroll: ${newTweets.length}`,
+        jobId,
       );
-      logWithTimestamp(`✨ Truly new tweets found: ${trulyNewTweets.length}`);
+      logWithTimestamp(
+        `✨ Truly new tweets found: ${trulyNewTweets.length}`,
+        jobId,
+      );
       if (trulyNewTweets.length > 0) {
         logWithTimestamp(
           `✨ New tweet_ids: [${trulyNewTweets.map((t) => t.tweetId).join(", ")}]`,
+          jobId,
         );
       } else {
-        logWithTimestamp(`🛑 No truly new tweets found this scroll.`);
+        logWithTimestamp(`🛑 No truly new tweets found this scroll.`, jobId);
       }
 
       tweets = tweets.concat(trulyNewTweets);
@@ -452,7 +461,7 @@ async function searchTwitterCore({
         ),
       );
 
-      logWithTimestamp(`💾 Saved ${tweets.length} total unique tweets.`);
+      logWithTimestamp(`💾 Saved ${tweets.length} total unique tweets.`, jobId);
 
       const currentArticleCount = await page.evaluate(
         () => document.querySelectorAll("article").length,
@@ -472,13 +481,14 @@ async function searchTwitterCore({
       ) {
         logWithTimestamp(
           "✅ No article growth for multiple scrolls, ending...",
+          jobId,
         );
         break;
       }
 
       scrollCount++;
       if (scrollCount >= 200) {
-        logWithTimestamp("🚫 Max scrolls reached. Stopping scroll.");
+        logWithTimestamp("🚫 Max scrolls reached. Stopping scroll.", jobId);
         break;
       }
     }
@@ -487,7 +497,7 @@ async function searchTwitterCore({
 
     return tweets;
   } catch (err) {
-    logWithTimestamp(`❌ searchTwitterCore failed: ${err.message}`);
+    logWithTimestamp(`❌ searchTwitterCore failed: ${err.message}`, jobId);
     throw err;
   } finally {
     if (browser) {

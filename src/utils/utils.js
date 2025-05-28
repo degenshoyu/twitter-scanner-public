@@ -1,13 +1,20 @@
-export function logWithTimestamp(message) {
-  const now = new Date().toISOString();
-  console.log(`[${now}] ${message}`);
+export function logWithTimestamp(message, job_id = null) {
+  const timestamp = new Date().toISOString();
+  const jobInfo = job_id ? `[job ${job_id}] ` : "";
+  console.log(`[${timestamp}]${jobInfo ? ` ${jobInfo}` : ""} ${message}`);
 }
 
 export function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export function buildSearchUrl({ screen_name, keyword, start_date, end_date, useLive = true }) {
+export function buildSearchUrl({
+  screen_name,
+  keyword,
+  start_date,
+  end_date,
+  useLive = true,
+}) {
   let q = "";
 
   if (keyword && keyword.length > 0) {
@@ -26,7 +33,13 @@ export function buildSearchUrl({ screen_name, keyword, start_date, end_date, use
   return url;
 }
 
-export async function gotoSafe(page, url, timeout = 25000, retries = 2) {
+export async function gotoSafe(
+  page,
+  url,
+  timeout = 25000,
+  retries = 2,
+  jobId = null,
+) {
   let lastErr;
   for (let i = 0; i <= retries; i++) {
     try {
@@ -34,10 +47,12 @@ export async function gotoSafe(page, url, timeout = 25000, retries = 2) {
       return;
     } catch (err) {
       lastErr = err;
-      logWithTimestamp(`❌ GOTO attempt ${i + 1} failed: ${err.message}`);
+      logWithTimestamp(
+        `❌ GOTO attempt ${i + 1} failed: ${err.message}`,
+        jobId,
+      );
       await sleep(2000 + Math.random() * 2000);
     }
   }
   throw new Error(`GOTO failed after ${retries + 1} tries: ${url}`);
 }
-
