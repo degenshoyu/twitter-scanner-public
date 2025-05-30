@@ -39,3 +39,7 @@ export async function logToMongo({
     console.error("❌ Failed to write log to Mongo:", err.message);
   }
 }
+
+export function getLogsCollection() {
+  return logsCollection;
+}

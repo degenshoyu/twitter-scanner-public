@@ -5,9 +5,9 @@ import bodyParser from "body-parser";
 import puppeteer from "puppeteer-extra";
 import { searchTwitter } from "./scanner/searchTweets.js";
 import { batchSearchTwitter } from "./scanner/batchRunner.js";
-import { initLogger } from './utils/logger.js';
 import { createOrReuseJob } from "./utils/jobUtils.js";
 import { scanRetweetersForJob } from "./scanner/scanRetweeters.js";
+import { initLogger, getLogsCollection } from "./utils/logger.js";
 import fs from "fs/promises";
 import path from "path";
 import dotenv from "dotenv";
@@ -275,6 +275,28 @@ app.post("/job/retweeters", async (req, res) => {
     retweet_job_id,
     message: "Retweeter scan started in background",
   });
+});
+
+app.get("/logs", async (req, res) => {
+  const { job_id, limit = 50 } = req.query;
+
+  if (!job_id) {
+    return res.status(400).json({ error: "Missing job_id" });
+  }
+
+  try {
+    const logsCollection = getLogsCollection();
+    const logs = await logsCollection
+      .find({ job_id })
+      .sort({ timestamp: -1 })
+      .limit(parseInt(limit))
+      .toArray();
+
+    res.json({ job_id, count: logs.length, logs });
+  } catch (err) {
+    console.error("❌ Error fetching logs:", err);
+    res.status(500).json({ error: "Internal Server Error" });
+  }
 });
 
 app.get("/status", (req, res) => {
