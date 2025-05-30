@@ -9,12 +9,13 @@ puppeteer.use(StealthPlugin());
 export async function launchBrowserWithCookies({
   cookiesPath = null,
   wsEndpoint = null,
+  jobId = null,
 } = {}) {
   if (!cookiesPath) {
     cookiesPath = await pickCookieFile();
   }
 
-  logWithTimestamp(`🍪 Using cookies from: ${cookiesPath}`);
+  logWithTimestamp(`🍪 Using cookies from: ${cookiesPath}`, jobId);
 
   if (wsEndpoint?.startsWith("ws")) {
     const browser = await puppeteer.connect({ browserWSEndpoint: wsEndpoint });
@@ -41,12 +42,14 @@ export async function launchBrowserWithCookies({
   }
 
   try {
-  const cookies = JSON.parse(await fs.readFile(cookiesPath, "utf-8"));
-  await page.setCookie(...cookies);
-} catch (err) {
-  logWithTimestamp(`❌ Failed to load/set cookies from ${cookiesPath}: ${err.message}`);
-  throw err; 
-}
+    const cookies = JSON.parse(await fs.readFile(cookiesPath, "utf-8"));
+    await page.setCookie(...cookies);
+  } catch (err) {
+    logWithTimestamp(
+      `❌ Failed to load/set cookies from ${cookiesPath}: ${err.message}`,
+    );
+    throw err;
+  }
 
   return { browser, page };
 }

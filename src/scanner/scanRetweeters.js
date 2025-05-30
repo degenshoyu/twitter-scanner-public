@@ -108,7 +108,7 @@ export async function scanRetweetersForJob(db, tweetJobId, retweetJobId) {
 
   let browser, page;
   try {
-    ({ browser, page } = await launchBrowserWithCookies({ cookiesPath }));
+    ({ browser, page } = await launchBrowserWithCookies({ jobId, cookiesPath }));
   } catch (err) {
     markCookieInvalid(cookiesPath);
     throw err;

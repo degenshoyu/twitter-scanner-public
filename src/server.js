@@ -5,6 +5,7 @@ import bodyParser from "body-parser";
 import puppeteer from "puppeteer-extra";
 import { searchTwitter } from "./scanner/searchTweets.js";
 import { batchSearchTwitter } from "./scanner/batchRunner.js";
+import { initLogger } from './utils/logger.js';
 import { createOrReuseJob } from "./utils/jobUtils.js";
 import { scanRetweetersForJob } from "./scanner/scanRetweeters.js";
 import fs from "fs/promises";
@@ -41,6 +42,8 @@ await mongoClient.connect();
 const db = mongoClient.db("twscanner");
 const jobsCollection = db.collection("jobs");
 const tweetsCollection = db.collection("tweets");
+
+await initLogger();
 
 app.use(express.static(path.resolve("public")));
 

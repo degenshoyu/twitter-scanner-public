@@ -160,7 +160,7 @@ export async function searchTwitter(
       options.cookiesPath = cookiesPath;
 
       try {
-        const result = await launchBrowserWithCookies({ cookiesPath });
+        const result = await launchBrowserWithCookies({ jobId, cookiesPath });
         browser = result.browser;
         page = result.page;
 
