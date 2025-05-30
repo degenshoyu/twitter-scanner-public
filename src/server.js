@@ -23,7 +23,6 @@ app.use(
   cors({
     origin: [
       "http://157.180.95.110/",
-      "http://129.146.240.20",
       "http://localhost:3000",
     ],
     methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
@@ -138,6 +137,37 @@ app.get("/job/:jobId", async (req, res) => {
     return res.status(404).json({ error: "Job not found" });
   }
 
+if (job.type === "retweeters") {
+  const tweetIds = job.tweet_ids || [];
+
+  const tweets = tweetIds.length
+    ? await tweetsCollection.find({ tweetId: { $in: tweetIds } }).toArray()
+    : [];
+
+  const results = tweets.map((t) => {
+    const historyEntry = (t.retweeters_history || []).find(
+      (h) => h.job_id === job.job_id
+    );
+    return {
+      tweet_id: t.tweetId,
+      retweeters: historyEntry?.retweeters || []
+    };
+  });
+
+  return res.json({
+    job_id: job.job_id,
+    status: job.status,
+    results,
+    ...(job.error && { error: job.error }),
+    message:
+      job.status === "completed"
+        ? "Retweeter scan completed."
+        : job.status === "failed"
+        ? "Retweeter scan failed."
+        : "Retweeter scan is processing."
+  });
+}
+
   const response = {
     job_id: job.job_id,
     status: job.status,
@@ -174,6 +204,7 @@ app.get("/job/:jobId", async (req, res) => {
         retweets: scan.retweets,
         retweeters: t.retweeters || [],
         history: t.history || [],
+        retweeters_history: t.retweeters_history || [],
       };
     });
   } else if (job.status === "failed") {

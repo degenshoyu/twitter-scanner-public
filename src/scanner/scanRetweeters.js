@@ -5,6 +5,7 @@ import { logWithTimestamp, sleep } from "../utils/utils.js";
 import { pickCookieFile, markCookieInvalid } from "../utils/cookieManager.js";
 import { gotoSafe } from "../utils/utils.js";
 import { v4 as uuidv4 } from "uuid";
+import { warn } from "console";
 
 function logWithJobs(message, retweetJobId, tweetJobId) {
   logWithTimestamp(`[retweet ${retweetJobId}] [src ${tweetJobId}] ${message}`);
@@ -95,6 +96,17 @@ export async function scanRetweetersForJob(db, tweetJobId, retweetJobId) {
   const job = await jobsCol.findOne({ job_id: tweetJobId });
   if (!job) throw new Error("Job not found");
 
+  await jobsCol.insertOne({
+    job_id: retweetJobId,
+    type: "retweeters",
+    status: "processing",
+    tweet_job_id: tweetJobId,
+    tweet_ids: job.matched_tweets || [],
+    tweet_count: (job.matched_tweets || []).length,
+    source_job: tweetJobId,
+    created_at: new Date(),
+  });
+
   const tweetIds = job.matched_tweets || [];
   if (!tweetIds.length) throw new Error("No tweets in job");
 
@@ -108,7 +120,10 @@ export async function scanRetweetersForJob(db, tweetJobId, retweetJobId) {
 
   let browser, page;
   try {
-    ({ browser, page } = await launchBrowserWithCookies({ jobId, cookiesPath }));
+    ({ browser, page } = await launchBrowserWithCookies({
+      jobId: tweetJobId,
+      cookiesPath,
+    }));
   } catch (err) {
     markCookieInvalid(cookiesPath);
     throw err;
@@ -131,7 +146,7 @@ export async function scanRetweetersForJob(db, tweetJobId, retweetJobId) {
         tweetId,
         tweet.tweeter,
         retweetJobId,
-        tweetJobId
+        tweetJobId,
       );
       await tweetsCol.updateOne(
         { tweetId },
@@ -140,6 +155,13 @@ export async function scanRetweetersForJob(db, tweetJobId, retweetJobId) {
             retweeters,
             retweeters_count: retweeters.length,
             retweeters_scanned_at: new Date(),
+          },
+          $push: {
+            retweeters_history: {
+              scanned_at: new Date(),
+              job_id: retweetJobId,
+              retweeters: retweeters,
+            },
           },
         },
       );
@@ -163,5 +185,14 @@ export async function scanRetweetersForJob(db, tweetJobId, retweetJobId) {
     `🏁 Retweeter scan complete: ${retweetJobId}`,
     retweetJobId,
     tweetJobId,
+  );
+  await jobsCol.updateOne(
+    { job_id: retweetJobId },
+    {
+      $set: {
+        status: "completed",
+        completed_at: new Date(),
+      },
+    },
   );
 }
