@@ -20,17 +20,28 @@ export function buildSearchUrl({
   end_date,
   useLive = true,
 }) {
-  let q = "";
+  let qParts = [];
 
   if (keyword && keyword.length > 0) {
     const keywordsQuery = Array.isArray(keyword)
       ? `(${keyword.join(" OR ")})`
       : keyword;
-
-    q += `${keywordsQuery} `;
+    qParts.push(keywordsQuery);
   }
 
-  q += `(from:${screen_name}) since:${start_date} until:${end_date} -filter:replies`;
+  if (screen_name && screen_name.length > 0) {
+    const screenQuery = Array.isArray(screen_name)
+      ? `(${screen_name.map((u) => `from:${u}`).join(" OR ")})`
+      : `from:${screen_name}`;
+    qParts.push(screenQuery);
+  }
+
+  if (start_date) qParts.push(`since:${start_date}`);
+  if (end_date) qParts.push(`until:${end_date}`);
+
+  qParts.push(`-filter:replies`);
+
+  const q = qParts.join(" ");
 
   const encoded = encodeURIComponent(q);
   let url = `https://x.com/search?q=${encoded}&src=typed_query`;

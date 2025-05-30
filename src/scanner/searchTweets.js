@@ -278,14 +278,21 @@ async function searchTwitterCore({
   const options = { screen_name, keyword, start_date, end_date };
 
   try {
+    const userQuery = Array.isArray(screen_name)
+      ? `(${screen_name.map((u) => `from:${u}`).join(" OR ")})`
+      : screen_name
+        ? `from:${screen_name}`
+        : "";
+
+    const keywordsQuery = Array.isArray(keyword)
+      ? `(${keyword.join(" OR ")})`
+      : keyword || "";
+
+    const q = [userQuery, keywordsQuery].filter(Boolean).join(" ");
     const searchUrlLive = buildSearchUrl({ ...options, useLive: true });
     const searchUrlPlain = buildSearchUrl({ ...options, useLive: false });
 
     const proxyServer = process.env.HTTP_PROXY || null;
-
-    const keywordsQuery = Array.isArray(keyword)
-      ? `(${keyword.join(" OR ")})`
-      : keyword;
 
     logWithTimestamp(
       `🔍 Searching (live): ${searchUrlLive} | Params: ${JSON.stringify({

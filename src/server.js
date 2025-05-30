@@ -4,7 +4,6 @@ import cors from "cors";
 import bodyParser from "body-parser";
 import puppeteer from "puppeteer-extra";
 import { searchTwitter } from "./scanner/searchTweets.js";
-import { batchSearchTwitter } from "./scanner/batchRunner.js";
 import { createOrReuseJob } from "./utils/jobUtils.js";
 import { scanRetweetersForJob } from "./scanner/scanRetweeters.js";
 import { initLogger, getLogsCollection } from "./utils/logger.js";
@@ -73,10 +72,13 @@ app.use((req, res, next) => {
 
 app.post("/search", async (req, res) => {
   const { screen_name, keyword, start_date, end_date } = req.body;
-  if (!screen_name || !start_date || !end_date) {
-    return res.status(400).json({ error: "Missing required fields" });
-  }
 
+  if (!screen_name && !keyword && !start_date && !end_date) {
+    return res.status(400).json({
+      error:
+        "At least one of screen_name, keyword, start_date, or end_date is required",
+    });
+  }
   const { job_id, reused, job_doc } = await createOrReuseJob({
     type: "search",
     params: req.body,
@@ -111,72 +113,6 @@ app.post("/search", async (req, res) => {
           job_id,
         ),
       );
-      await jobsCollection.updateOne(
-        { job_id },
-        {
-          $set: {
-            status: "completed",
-          },
-        },
-      );
-    } catch (err) {
-      await jobsCollection.updateOne(
-        { job_id },
-        { $set: { status: "failed", error: err.message } },
-      );
-    }
-  })();
-});
-
-app.post("/batch-search", async (req, res) => {
-  const { screen_name, keyword, start_date, end_date } = req.body;
-  if (!screen_name || !keyword || !start_date || !end_date) {
-    return res.status(400).json({ error: "Missing required fields" });
-  }
-
-  const { job_id, reused, job_doc } = await createOrReuseJob({
-    type: "batch",
-    params: req.body,
-    jobsCollection,
-  });
-
-  if (reused) {
-    return res.json({
-      success: true,
-      job_id,
-      reused: true,
-      next_possible_request: new Date(
-        new Date(job_doc.created_at).getTime() + 60 * 60 * 1000,
-      ).toISOString(),
-      message: "Reused recent batch job. Wait at least 1 hour for new data.",
-    });
-  }
-
-  res.json({ success: true, job_id, reused: false });
-
-  (async () => {
-    try {
-      await jobsCollection.updateOne(
-        { job_id },
-        { $set: { status: "processing" } },
-      );
-
-      let totalTweets = 0;
-      let allTweetIds = [];
-
-      for (const name of screen_name) {
-        const { tweets, tweetIds } = await globalLimiter(() =>
-          searchTwitter(
-            { screen_name: name, keyword, start_date, end_date },
-            tweetsCollection,
-            jobsCollection,
-            job_id,
-          ),
-        );
-        totalTweets += tweetIds.length;
-        allTweetIds.push(...tweetIds);
-      }
-
       await jobsCollection.updateOne(
         { job_id },
         {
