@@ -21,10 +21,7 @@ const app = express();
 
 app.use(
   cors({
-    origin: [
-      "http://157.180.95.110/",
-      "http://localhost:3000",
-    ],
+    origin: ["http://157.180.95.110/", "http://localhost:3000"],
     methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization"],
   }),
@@ -137,36 +134,37 @@ app.get("/job/:jobId", async (req, res) => {
     return res.status(404).json({ error: "Job not found" });
   }
 
-if (job.type === "retweeters") {
-  const tweetIds = job.tweet_ids || [];
+  if (job.type === "retweeters") {
+    const tweetIds = job.tweet_ids || [];
 
-  const tweets = tweetIds.length
-    ? await tweetsCollection.find({ tweetId: { $in: tweetIds } }).toArray()
-    : [];
+    const tweets = tweetIds.length
+      ? await tweetsCollection.find({ tweetId: { $in: tweetIds } }).toArray()
+      : [];
 
-  const results = tweets.map((t) => {
-    const historyEntry = (t.retweeters_history || []).find(
-      (h) => h.job_id === job.job_id
-    );
-    return {
-      tweet_id: t.tweetId,
-      retweeters: historyEntry?.retweeters || []
-    };
-  });
+    const results = tweets.map((t) => {
+      const historyEntry = (t.retweeters_history || []).find(
+        (h) => h.job_id === job.job_id,
+      );
+      return {
+        tweet_id: t.tweetId,
+        retweeters: historyEntry?.retweeters || [],
+        timestamp: historyEntry?.scanned_at || null,
+      };
+    });
 
-  return res.json({
-    job_id: job.job_id,
-    status: job.status,
-    results,
-    ...(job.error && { error: job.error }),
-    message:
-      job.status === "completed"
-        ? "Retweeter scan completed."
-        : job.status === "failed"
-        ? "Retweeter scan failed."
-        : "Retweeter scan is processing."
-  });
-}
+    return res.json({
+      job_id: job.job_id,
+      status: job.status,
+      results,
+      ...(job.error && { error: job.error }),
+      message:
+        job.status === "completed"
+          ? "Retweeter scan completed."
+          : job.status === "failed"
+            ? "Retweeter scan failed."
+            : "Retweeter scan is processing.",
+    });
+  }
 
   const response = {
     job_id: job.job_id,
