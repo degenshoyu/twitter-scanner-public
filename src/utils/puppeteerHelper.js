@@ -3,6 +3,7 @@ import StealthPlugin from "puppeteer-extra-plugin-stealth";
 import fs from "fs/promises";
 import { pickCookieFile } from "./cookieManager.js";
 import { logWithTimestamp } from "./utils.js";
+import { getPage } from "./PuppeteerPoolManager.js";
 
 puppeteer.use(StealthPlugin());
 
@@ -10,7 +11,13 @@ export async function launchBrowserWithCookies({
   cookiesPath = null,
   wsEndpoint = null,
   jobId = null,
+  usePool = false,
 } = {}) {
+  if (usePool) {
+    const { page, release } = await getPage(jobId);
+    return { browser: null, page, release };
+  }
+
   if (!cookiesPath) {
     cookiesPath = await pickCookieFile();
   }

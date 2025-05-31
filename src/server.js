@@ -7,6 +7,7 @@ import { searchTwitter } from "./scanner/searchTweets.js";
 import { createOrReuseJob } from "./utils/jobUtils.js";
 import { scanRetweetersForJob } from "./scanner/scanRetweeters.js";
 import { initLogger, getLogsCollection } from "./utils/logger.js";
+import { initPool } from "./utils/PuppeteerPoolManager.js";
 import fs from "fs/promises";
 import path from "path";
 import dotenv from "dotenv";
@@ -39,6 +40,8 @@ const jobsCollection = db.collection("jobs");
 const tweetsCollection = db.collection("tweets");
 
 await initLogger();
+
+await initPool();
 
 app.use(express.static(path.resolve("public")));
 

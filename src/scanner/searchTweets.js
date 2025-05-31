@@ -153,23 +153,35 @@ export async function searchTwitter(
 
   const proxyServer = process.env.HTTP_PROXY || null;
 
+  let browser, page, result, release;
+  let released = false;
+  const usePool = process.env.USE_BROWSER_POOL === "true";
+
   while (attempt < maxRetries) {
-    let browser, page;
     try {
       const cookiesPath = await pickCookieFile();
       options.cookiesPath = cookiesPath;
 
       try {
-        const result = await launchBrowserWithCookies({ jobId, cookiesPath });
+        result = await launchBrowserWithCookies({
+          jobId,
+          cookiesPath,
+          usePool,
+        });
         browser = result.browser;
         page = result.page;
+        release = result.release;
 
         tweets = await searchTwitterCore({ ...options, browser, page, jobId });
-
-        await browser.close();
-      } catch (err) {
-        if (browser) await browser.close().catch(() => {});
-        throw err;
+      } finally {
+        if (!released) {
+          if (release) {
+            release();
+          } else if (browser) {
+            await browser.close().catch(() => {});
+          }
+          released = true;
+        }
       }
 
       logWithTimestamp(`💾 Saving ${tweets.length} tweets...`, jobId);
@@ -257,7 +269,12 @@ export async function searchTwitter(
       logWithTimestamp("🔄 Retrying with new browser instance...");
       await sleep(3000 + Math.random() * 2000);
     } finally {
-      if (browser) await browser.close().catch(() => {});
+      if (usePool && result?.release && !released) {
+        result.release();
+        released = true;
+      } else if (browser) {
+        await browser.close().catch(() => {});
+      }
     }
   }
   return {
@@ -271,7 +288,6 @@ async function searchTwitterCore({
   keyword,
   start_date,
   end_date,
-  browser,
   page,
   jobId,
 }) {
@@ -332,7 +348,6 @@ async function searchTwitterCore({
         bodyText.includes("verify") ||
         bodyText.includes("help us keep your account safe")
       ) {
-        await browser.close();
         throw new Error("Blocked, redirected, or empty fallback page.");
       }
 
@@ -346,7 +361,6 @@ async function searchTwitterCore({
           `🛑 No tweets found for @${screen_name} between ${start_date} and ${end_date}.`,
           jobId,
         );
-        await browser.close();
         return [];
       }
     }
@@ -360,7 +374,6 @@ async function searchTwitterCore({
       bodyText.includes("captcha") ||
       bodyText.includes("verify")
     ) {
-      await browser.close();
       throw new Error("Blocked, CAPTCHA triggered, or Access Denied");
     }
 
@@ -390,23 +403,33 @@ async function searchTwitterCore({
         `🛑 No tweets found for @${screen_name} between ${start_date} and ${end_date}.`,
         jobId,
       );
-      await browser.close();
       return [];
     }
 
     tweets = await scrapeTweets(page);
 
     const rawHtml = await page.content();
-    await fs.writeFile(`./data/rawPage_${timestamp}.html`, rawHtml);
+    try {
+      await fs.writeFile(`./data/rawPage_${timestamp}.html`, rawHtml);
+    } catch (e) {
+      logWithTimestamp(`❗ Failed to write raw HTML: ${e.message}`, jobId);
+    }
 
     const invalids = tweets.filter((t) => t.__invalid);
     if (invalids.length > 0) {
-      const invalidPath = path.join(outputDir, `invalid_${timestamp}.json`);
-      await fs.writeFile(invalidPath, JSON.stringify(invalids, null, 2));
-      logWithTimestamp(
-        `⚠️ Saved ${invalids.length} invalid tweets to ${invalidPath}`,
-        jobId,
-      );
+      try {
+        const invalidPath = path.join(outputDir, `invalid_${timestamp}.json`);
+        await fs.writeFile(invalidPath, JSON.stringify(invalids, null, 2));
+        logWithTimestamp(
+          `⚠️ Saved ${invalids.length} invalid tweets to ${invalidPath}`,
+          jobId,
+        );
+      } catch (e) {
+        logWithTimestamp(
+          `❗ Failed to write invalid tweets: ${e.message}`,
+          jobId,
+        );
+      }
     }
 
     logWithTimestamp(`📄 Initial tweets: ${tweets.length}`, jobId);
@@ -459,14 +482,21 @@ async function searchTwitterCore({
 
       tweets = tweets.concat(trulyNewTweets);
 
-      await fs.writeFile(
-        outputPath,
-        JSON.stringify(
-          Array.from(new Map(tweets.map((t) => [t.tweetId, t])).values()),
-          null,
-          2,
-        ),
-      );
+      try {
+        await fs.writeFile(
+          outputPath,
+          JSON.stringify(
+            Array.from(new Map(tweets.map((t) => [t.tweetId, t])).values()),
+            null,
+            2,
+          ),
+        );
+      } catch (e) {
+        logWithTimestamp(
+          `❗ Failed to save scroll tweets: ${e.message}`,
+          jobId,
+        );
+      }
 
       logWithTimestamp(`💾 Saved ${tweets.length} total unique tweets.`, jobId);
 
@@ -500,15 +530,9 @@ async function searchTwitterCore({
       }
     }
 
-    await browser.close();
-
     return tweets;
   } catch (err) {
     logWithTimestamp(`❌ searchTwitterCore failed: ${err.message}`, jobId);
     throw err;
-  } finally {
-    if (browser) {
-      await browser.close().catch(() => {});
-    }
   }
 }
