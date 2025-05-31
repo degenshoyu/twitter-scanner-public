@@ -28,6 +28,9 @@ async function createBrowserInstance() {
     args: [
       "--no-sandbox",
       "--disable-setuid-sandbox",
+      "--disable-gpu",
+      "--disable-dev-shm-usage",
+      "--no-zygote",
       "--disable-blink-features=AutomationControlled",
       "--start-maximized",
       "--disable-infobars",
@@ -47,33 +50,61 @@ export async function initPool() {
 }
 
 export async function getPage(jobId = null) {
-  for (let i = 0; i < browserPool.length; i++) {
+  const indices = Array.from(browserPool.keys());
+  for (let i = indices.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [indices[i], indices[j]] = [indices[j], indices[i]];
+  }
+
+  for (const i of indices) {
     const b = browserPool[i];
     if (b.pagesInUse < MAX_PAGES_PER_BROWSER) {
       const page = await b.browser.newPage();
+
+      if (proxyServer?.includes("@")) {
+        const proxyUrl = new URL(proxyServer);
+        try {
+          await page.authenticate({
+            username: proxyUrl.username,
+            password: proxyUrl.password,
+          });
+          logWithTimestamp(`🔐 Proxy authenticated successfully.`, jobId);
+        } catch (err) {
+          logWithTimestamp(
+            `❌ Proxy authentication failed: ${err.message}`,
+            jobId,
+          );
+          throw err;
+        }
+      }
+
       b.pagesInUse++;
+
       const cookiesPath = await pickCookieFile();
 
       try {
         const cookies = JSON.parse(await fs.readFile(cookiesPath, "utf-8"));
         await page.setCookie(...cookies);
         logWithTimestamp(`📄 Page allocated from pool. [browser ${i}]`, jobId);
+        logWithTimestamp(`🍪 Using cookies from: ${cookiesPath}`, jobId);
+        try {
+          const ipInfo = await page.evaluate(async () => {
+            const res = await fetch("https://api.ipify.org?format=json");
+            return await res.json();
+          });
+          logWithTimestamp(`🌐 Current IP: ${ipInfo.ip}`, jobId);
+        } catch (e) {
+          logWithTimestamp(`⚠️ Failed to fetch current IP`, jobId);
+        }
       } catch (err) {
         markCookieInvalid(cookiesPath);
         throw err;
       }
 
-      if (proxyServer?.includes("@")) {
-        const proxyUrl = new URL(proxyServer);
-        await page.authenticate({
-          username: proxyUrl.username,
-          password: proxyUrl.password,
-        });
-      }
-
       return { page, release: () => releasePage(i) };
     }
   }
+
   throw new Error("⚠️ No available browser instance in pool.");
 }
 

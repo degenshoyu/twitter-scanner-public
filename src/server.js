@@ -7,7 +7,7 @@ import { searchTwitter } from "./scanner/searchTweets.js";
 import { createOrReuseJob } from "./utils/jobUtils.js";
 import { scanRetweetersForJob } from "./scanner/scanRetweeters.js";
 import { initLogger, getLogsCollection } from "./utils/logger.js";
-import { initPool } from "./utils/PuppeteerPoolManager.js";
+import { initPool } from "./utils/puppeteerPoolManager.js";
 import fs from "fs/promises";
 import path from "path";
 import dotenv from "dotenv";

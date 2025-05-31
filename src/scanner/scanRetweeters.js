@@ -8,7 +8,7 @@ import { v4 as uuidv4 } from "uuid";
 import { warn } from "console";
 
 function logWithJobs(message, retweetJobId, tweetJobId) {
-  logWithTimestamp(`[retweet ${retweetJobId}] [src ${tweetJobId}] ${message}`);
+  logWithTimestamp(`[${retweetJobId}] [${tweetJobId}] ${message}`);
 }
 
 export async function tweetRetweeters(
@@ -79,12 +79,19 @@ export async function tweetRetweeters(
     }
   }
 
-  const html = await page.content();
-  const dumpDir = path.join("data", "retweeter_dumps");
-  fs.mkdirSync(dumpDir, { recursive: true });
-  const dumpPath = path.join(dumpDir, `${retweetJobId}_${tweetId}.html`);
-  fs.writeFileSync(dumpPath, html);
-  logWithJobs(`🧾 Dumped HTML to ${dumpPath}`, retweetJobId, tweetJobId);
+  if (process.env.DUMP_HTML === "true") {
+    logWithJobs(
+      `🪛 DUMP_HTML enabled. Will write full HTML for each tweet.`,
+      retweetJobId,
+      tweetJobId,
+    );
+    const html = await page.content();
+    const dumpDir = path.join("data", "retweeter_dumps");
+    fs.mkdirSync(dumpDir, { recursive: true });
+    const dumpPath = path.join(dumpDir, `${retweetJobId}_${tweetId}.html`);
+    fs.writeFileSync(dumpPath, html);
+    logWithJobs(`🧾 Dumped HTML to ${dumpPath}`, retweetJobId, tweetJobId);
+  }
 
   return [...seenUsers];
 }
@@ -118,12 +125,19 @@ export async function scanRetweetersForJob(db, tweetJobId, retweetJobId) {
 
   const cookiesPath = await pickCookieFile();
 
-  let browser, page;
+  let browser, page, release;
+  let released = false;
+  const usePool = process.env.USE_BROWSER_POOL === "true";
+
   try {
-    ({ browser, page } = await launchBrowserWithCookies({
+    const result = await launchBrowserWithCookies({
       jobId: tweetJobId,
       cookiesPath,
-    }));
+      usePool,
+    });
+    browser = result.browser;
+    page = result.page;
+    release = result.release;
   } catch (err) {
     markCookieInvalid(cookiesPath);
     throw err;
@@ -177,10 +191,20 @@ export async function scanRetweetersForJob(db, tweetJobId, retweetJobId) {
         retweetJobId,
         tweetJobId,
       );
+      try {
+        await browser.close();
+      } catch (_) {}
+      break;
     }
   }
 
-  await browser.close();
+  if (usePool && release && !released) {
+    release();
+    released = true;
+  } else if (browser) {
+    await browser.close().catch(() => {});
+  }
+
   logWithJobs(
     `🏁 Retweeter scan complete: ${retweetJobId}`,
     retweetJobId,

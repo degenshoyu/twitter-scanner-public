@@ -2,9 +2,9 @@ import { logToMongo } from "./logger.js";
 
 export function logWithTimestamp(message, job_id = null, module = "core") {
   const timestamp = new Date().toISOString();
-  const jobInfo = job_id ? `[job ${job_id}] ` : "";
+  const jobInfo = job_id ? `[${job_id}] ` : "";
   const fullMessage = `${jobInfo} ${message}`;
-  console.log(`[${timestamp}]${jobInfo ? ` ${jobInfo}` : ""} ${message}`);
+  console.log(`[${timestamp}]${fullMessage}`);
 
   logToMongo({ job_id, message: fullMessage, module }).catch(() => {});
 }
