@@ -46,3 +46,12 @@ export function markCookieInvalid(cookiesPath) {
   const name = path.basename(cookiesPath);
   failMap[name] = (failMap[name] || 0) + 1;
 }
+
+export function getCookieStats() {
+  return Object.keys(usageMap).map((name) => ({
+    name,
+    usage: usageMap[name] || 0,
+    fail: failMap[name] || 0,
+  }));
+}
+

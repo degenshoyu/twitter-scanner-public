@@ -7,7 +7,7 @@ import { searchTwitter } from "./scanner/searchTweets.js";
 import { createOrReuseJob } from "./utils/jobUtils.js";
 import { scanRetweetersForJob } from "./scanner/scanRetweeters.js";
 import { initLogger, getLogsCollection } from "./utils/logger.js";
-import { initPool } from "./utils/puppeteerPoolManager.js";
+import { initPool, getPoolStatus } from "./utils/puppeteerPoolManager.js";
 import fs from "fs/promises";
 import path from "path";
 import dotenv from "dotenv";
@@ -265,6 +265,11 @@ app.get("/logs", async (req, res) => {
     console.error("❌ Error fetching logs:", err);
     res.status(500).json({ error: "Internal Server Error" });
   }
+});
+
+app.get("/pool/status", (req, res) => {
+  const status = getPoolStatus();
+  res.json({ pool_size: status.length, status });
 });
 
 app.get("/status", (req, res) => {

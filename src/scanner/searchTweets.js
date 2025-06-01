@@ -1,4 +1,4 @@
-import { usePage } from "../utils/puppeteerPoolManager.js";
+import { usePage, usePageWithQueue } from "../utils/puppeteerPoolManager.js";
 import { promises as fs } from "fs";
 import path from "path";
 import {
@@ -161,7 +161,7 @@ export async function searchTwitter(
       options.cookiesPath = cookiesPath;
 
       try {
-        tweets = await usePage(jobId, async (page) => {
+        tweets = await usePageWithQueue(jobId, async (page) => {
           return await searchTwitterCore({ ...options, page, jobId });
         });
       } finally {
