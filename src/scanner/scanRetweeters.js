@@ -1,9 +1,9 @@
 import fs from "fs";
 import path from "path";
-import { launchBrowserWithCookies } from "../utils/puppeteerHelper.js";
 import { logWithTimestamp, sleep } from "../utils/utils.js";
 import { pickCookieFile, markCookieInvalid } from "../utils/cookieManager.js";
 import { gotoSafe } from "../utils/utils.js";
+import { usePage } from "../utils/puppeteerPoolManager.js";
 import { v4 as uuidv4 } from "uuid";
 import { warn } from "console";
 
@@ -122,88 +122,78 @@ export async function scanRetweetersForJob(db, tweetJobId, retweetJobId) {
     retweetJobId,
     tweetJobId,
   );
-
+  
+  const usePool = process.env.USE_BROWSER_POOL === "true";
   const cookiesPath = await pickCookieFile();
 
-  let browser, page, release;
-  let released = false;
-  const usePool = process.env.USE_BROWSER_POOL === "true";
+try {
+  await usePage(tweetJobId, async (page) => {
+    for (const tweetId of tweetIds) {
+      const tweet = await tweetsCol.findOne({ tweetId });
+      if (!tweet || !tweet.tweeter) {
+        logWithJobs(
+          `⚠️ Missing tweet or tweeter for ${tweetId}, skipping.`,
+          retweetJobId,
+          tweetJobId,
+        );
+        continue;
+      }
 
-  try {
-    const result = await launchBrowserWithCookies({
-      jobId: tweetJobId,
-      cookiesPath,
-      usePool,
-    });
-    browser = result.browser;
-    page = result.page;
-    release = result.release;
-  } catch (err) {
-    markCookieInvalid(cookiesPath);
-    throw err;
-  }
-
-  for (const tweetId of tweetIds) {
-    const tweet = await tweetsCol.findOne({ tweetId });
-    if (!tweet || !tweet.tweeter) {
-      logWithJobs(
-        `⚠️ Missing tweet or tweeter for ${tweetId}, skipping.`,
-        retweetJobId,
-        tweetJobId,
-      );
-      continue;
-    }
-
-    try {
-      const retweeters = await tweetRetweeters(
-        page,
-        tweetId,
-        tweet.tweeter,
-        retweetJobId,
-        tweetJobId,
-      );
-      await tweetsCol.updateOne(
-        { tweetId },
-        {
-          $set: {
-            retweeters,
-            retweeters_count: retweeters.length,
-            retweeters_scanned_at: new Date(),
-          },
-          $push: {
-            retweeters_history: {
-              scanned_at: new Date(),
-              job_id: retweetJobId,
-              retweeters: retweeters,
+      try {
+        const retweeters = await tweetRetweeters(
+          page,
+          tweetId,
+          tweet.tweeter,
+          retweetJobId,
+          tweetJobId,
+        );
+        await tweetsCol.updateOne(
+          { tweetId },
+          {
+            $set: {
+              retweeters,
+              retweeters_count: retweeters.length,
+              retweeters_scanned_at: new Date(),
+            },
+            $push: {
+              retweeters_history: {
+                scanned_at: new Date(),
+                job_id: retweetJobId,
+                retweeters: retweeters,
+              },
             },
           },
-        },
-      );
-      logWithJobs(
-        `✅ ${tweetId} ← ${retweeters.length} retweeters`,
-        retweetJobId,
-        tweetJobId,
-      );
-      await sleep(1000 + Math.random() * 1000);
-    } catch (err) {
-      logWithJobs(
-        `❌ ${tweetId} FAILED: ${err.message}`,
-        retweetJobId,
-        tweetJobId,
-      );
-      try {
-        await browser.close();
-      } catch (_) {}
-      break;
+        );
+        logWithJobs(
+          `✅ ${tweetId} ← ${retweeters.length} retweeters`,
+          retweetJobId,
+          tweetJobId,
+        );
+        await sleep(1000 + Math.random() * 1000);
+      } catch (err) {
+        logWithJobs(
+          `⚠️ Skipping failed tweet ${tweetId}: ${err.message}`,
+          retweetJobId,
+          tweetJobId,
+        );
+        continue;
+      }
     }
-  }
-
-  if (usePool && release && !released) {
-    release();
-    released = true;
-  } else if (browser) {
-    await browser.close().catch(() => {});
-  }
+  });
+} catch (err) {
+  markCookieInvalid(cookiesPath);
+  logWithJobs(`❌ Retweeter scan job failed: ${err.message}`, retweetJobId, tweetJobId);
+  await jobsCol.updateOne(
+    { job_id: retweetJobId },
+    {
+      $set: {
+        status: "failed",
+        failed_at: new Date(),
+      },
+    },
+  );
+  return;
+}
 
   logWithJobs(
     `🏁 Retweeter scan complete: ${retweetJobId}`,

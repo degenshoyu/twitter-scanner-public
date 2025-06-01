@@ -121,3 +121,18 @@ export async function shutdownPool() {
   }
   logWithTimestamp("🛑 Puppeteer pool shut down.");
 }
+
+export async function usePage(jobId, callback) {
+  const { page, release } = await getPage(jobId);
+  try {
+    return await callback(page);
+  } catch (err) {
+    throw err;
+  } finally {
+    try {
+      await page.close();
+    } catch (e) {}
+    release();
+  }
+}
+

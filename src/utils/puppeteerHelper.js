@@ -7,6 +7,11 @@ import { getPage } from "./puppeteerPoolManager.js";
 
 puppeteer.use(StealthPlugin());
 
+/**
+ * @deprecated
+ * Do not use. Use usePage() from puppeteerPoolManager instead.
+ */
+
 export async function launchBrowserWithCookies({
   cookiesPath = null,
   wsEndpoint = null,
@@ -68,4 +73,3 @@ export async function launchBrowserWithCookies({
 
   return { browser, page };
 }
-

@@ -1,4 +1,4 @@
-import { launchBrowserWithCookies } from "../utils/puppeteerHelper.js";
+import { usePage } from "../utils/puppeteerPoolManager.js";
 import { promises as fs } from "fs";
 import path from "path";
 import {
@@ -153,8 +153,6 @@ export async function searchTwitter(
 
   const proxyServer = process.env.HTTP_PROXY || null;
 
-  let browser, page, result, release;
-  let released = false;
   const usePool = process.env.USE_BROWSER_POOL === "true";
 
   while (attempt < maxRetries) {
@@ -163,25 +161,10 @@ export async function searchTwitter(
       options.cookiesPath = cookiesPath;
 
       try {
-        result = await launchBrowserWithCookies({
-          jobId,
-          cookiesPath,
-          usePool,
+        tweets = await usePage(jobId, async (page) => {
+          return await searchTwitterCore({ ...options, page, jobId });
         });
-        browser = result.browser;
-        page = result.page;
-        release = result.release;
-
-        tweets = await searchTwitterCore({ ...options, browser, page, jobId });
       } finally {
-        if (!released) {
-          if (release) {
-            release();
-          } else if (browser) {
-            await browser.close().catch(() => {});
-          }
-          released = true;
-        }
       }
 
       logWithTimestamp(`💾 Saving ${tweets.length} tweets...`, jobId);
@@ -268,13 +251,6 @@ export async function searchTwitter(
       }
       logWithTimestamp("🔄 Retrying with new browser instance...");
       await sleep(3000 + Math.random() * 2000);
-    } finally {
-      if (usePool && result?.release && !released) {
-        result.release();
-        released = true;
-      } else if (browser) {
-        await browser.close().catch(() => {});
-      }
     }
   }
   return {
