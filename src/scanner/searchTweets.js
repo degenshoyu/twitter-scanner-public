@@ -1,4 +1,5 @@
 import { usePage, usePageWithQueue } from "../utils/puppeteerPoolManager.js";
+import { isTransientPuppeteerError } from "../utils/puppeteerErrorUtils.js";
 import { promises as fs } from "fs";
 import path from "path";
 import {
@@ -15,24 +16,39 @@ const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
 const outputPath = path.join(outputDir, `${timestamp}.json`);
 
 async function gentleScroll(page) {
-  await page.evaluate(() => window.scrollBy(0, window.innerHeight * 0.8));
+  try {
+    await page.evaluate(() => window.scrollBy(0, window.innerHeight * 0.8));
+  } catch (err) {
+    logWithTimestamp(`⚠️ gentleScroll error: ${err.message}`);
+    throw err;
+  }
   await new Promise((resolve) =>
     setTimeout(resolve, 3000 + Math.random() * 1500),
   );
-  const atBottom = await page.evaluate(() => {
-    const scrollTop = window.scrollY;
-    const scrollHeight = document.body.scrollHeight;
-    const clientHeight = window.innerHeight;
-    return scrollTop + clientHeight >= scrollHeight - 50;
-  });
-
+  let atBottom = false;
+  try {
+    atBottom = await page.evaluate(() => {
+      const scrollTop = window.scrollY;
+      const scrollHeight = document.body.scrollHeight;
+      const clientHeight = window.innerHeight;
+      return scrollTop + clientHeight >= scrollHeight - 50;
+    });
+  } catch (err) {
+    logWithTimestamp(`⚠️ evaluate atBottom failed: ${err.message}`);
+    throw err;
+  }
   return atBottom;
 }
 
 async function maybeSlightScrollUp(page, jobId) {
   const shouldScrollUp = Math.random() < 0.2;
   if (shouldScrollUp) {
-    await page.evaluate(() => window.scrollBy(0, -window.innerHeight * 0.3));
+    try {
+      await page.evaluate(() => window.scrollBy(0, -window.innerHeight * 0.3));
+    } catch (err) {
+      logWithTimestamp(`⚠️ maybeSlightScrollUp error: ${err.message}`);
+      throw err;
+    }
     await new Promise((resolve) =>
       setTimeout(resolve, 1000 + Math.random() * 2000),
     );
@@ -41,14 +57,29 @@ async function maybeSlightScrollUp(page, jobId) {
 }
 
 async function isEndOfResults(page, prevArticleCount) {
-  const articleCount = await page.evaluate(
-    () => document.querySelectorAll("article").length,
-  );
-  const loadingExists = await page.evaluate(() => {
-    return !!document.querySelector(
-      'div[role="progressbar"], div[aria-busy="true"]',
-    );
-  });
+  let articleCount = 0;
+  let loadingExists = false;
+
+  try {
+    articleCount = await page.evaluate(() => {
+      return document.querySelectorAll("article").length;
+    });
+  } catch (err) {
+    logWithTimestamp(`⚠️ isEndOfResults articleCount error: ${err.message}`);
+    throw err;
+  }
+
+  try {
+    loadingExists = await page.evaluate(() => {
+      return !!document.querySelector(
+        'div[role="progressbar"], div[aria-busy="true"]',
+      );
+    });
+  } catch (err) {
+    logWithTimestamp(`⚠️ isEndOfResults loadingExists error: ${err.message}`);
+    throw err;
+  }
+
   return articleCount <= prevArticleCount && !loadingExists;
 }
 
@@ -237,6 +268,7 @@ export async function searchTwitter(
       };
     } catch (err) {
       attempt++;
+
       if (options.cookiesPath) {
         markCookieInvalid(options.cookiesPath);
       }
@@ -246,7 +278,7 @@ export async function searchTwitter(
       if (proxyServer) {
         logWithTimestamp(`🌐 Using proxy: ${proxyServer}`);
       }
-      if (attempt >= maxRetries) {
+      if (attempt >= maxRetries || !isTransientPuppeteerError(err)) {
         throw new Error("Max retries reached. Giving up.");
       }
       logWithTimestamp("🔄 Retrying with new browser instance...");
@@ -270,6 +302,16 @@ async function searchTwitterCore({
   const options = { screen_name, keyword, start_date, end_date };
 
   try {
+    if (page.isClosed()) {
+      logWithTimestamp(
+        "❌ searchTwitterCore aborted: page was already closed",
+        jobId,
+      );
+      throw new Error(
+        "Puppeteer page is closed before running searchTwitterCore",
+      );
+    }
+
     const userQuery = Array.isArray(screen_name)
       ? `(${screen_name.map((u) => `from:${u}`).join(" OR ")})`
       : screen_name
@@ -298,7 +340,13 @@ async function searchTwitterCore({
 
     await gotoSafe(page, searchUrlLive, 25000, 2, jobId);
 
-    let tweets = await scrapeTweets(page);
+    let tweets = [];
+    try {
+      tweets = await scrapeTweets(page);
+    } catch (err) {
+      logWithTimestamp(`❌ scrapeTweets failed: ${err.message}`, jobId);
+      throw err;
+    }
 
     if (tweets.length === 0) {
       logWithTimestamp(
@@ -310,12 +358,34 @@ async function searchTwitterCore({
         jobId,
       );
       await gotoSafe(page, searchUrlPlain, 60000, 2, jobId);
-      tweets = await scrapeTweets(page);
+      try {
+        tweets = await scrapeTweets(page);
+      } catch (err) {
+        logWithTimestamp(
+          `❌ scrapeTweets (final pre-scroll) failed: ${err.message}`,
+          jobId,
+        );
+        throw err;
+      }
     }
 
     if (tweets.length === 0) {
-      const pageTitle = await page.title();
-      const bodyText = await page.evaluate(() => document.body.innerText);
+      let pageTitle = "";
+      try {
+        pageTitle = await page.title();
+      } catch (err) {
+        logWithTimestamp(`⚠️ page.title() failed: ${err.message}`, jobId);
+      }
+
+      let bodyText = "";
+      try {
+        bodyText = await page.evaluate(() => document.body.innerText);
+      } catch (err) {
+        logWithTimestamp(
+          `⚠️ page.evaluate(body.innerText) failed: ${err.message}`,
+          jobId,
+        );
+      }
 
       if (
         pageTitle.includes("Login") ||
@@ -382,9 +452,24 @@ async function searchTwitterCore({
       return [];
     }
 
-    tweets = await scrapeTweets(page);
+    try {
+      tweets = await scrapeTweets(page);
+    } catch (err) {
+      logWithTimestamp(
+        `❌ scrapeTweets (plain fallback) failed: ${err.message}`,
+        jobId,
+      );
+      throw err;
+    }
 
-    const rawHtml = await page.content();
+    let rawHtml = "";
+    try {
+      rawHtml = await page.content();
+    } catch (err) {
+      logWithTimestamp(`❌ page.content failed: ${err.message}`, jobId);
+      throw err;
+    }
+
     try {
       await fs.writeFile(`./data/rawPage_${timestamp}.html`, rawHtml);
     } catch (e) {
@@ -476,9 +561,18 @@ async function searchTwitterCore({
 
       logWithTimestamp(`💾 Saved ${tweets.length} total unique tweets.`, jobId);
 
-      const currentArticleCount = await page.evaluate(
-        () => document.querySelectorAll("article").length,
-      );
+      let currentArticleCount = 0;
+      try {
+        currentArticleCount = await page.evaluate(
+          () => document.querySelectorAll("article").length,
+        );
+      } catch (err) {
+        logWithTimestamp(
+          `⚠️ scroll: currentArticleCount error: ${err.message}`,
+          jobId,
+        );
+        throw err;
+      }
 
       if (currentArticleCount <= lastArticleCount) {
         noArticleGrowthCounter++;

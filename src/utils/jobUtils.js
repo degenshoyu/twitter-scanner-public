@@ -1,4 +1,13 @@
 import { v4 as uuidv4 } from "uuid";
+import { MongoClient } from "mongodb";
+
+const client = new MongoClient(process.env.MONGO_URI);
+await client.connect();
+const db = client.db("twscanner");
+
+export async function getDb() {
+  return db;
+}
 
 export async function createOrReuseJob({ type, params, jobsCollection }) {
   const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000);
@@ -39,3 +48,15 @@ export async function createOrReuseJob({ type, params, jobsCollection }) {
   };
 }
 
+export async function markJobFailed(jobId, reason, jobsCollection) {
+  return await jobsCollection.updateOne(
+    { job_id: jobId },
+    {
+      $set: {
+        status: "failed",
+        failed_at: new Date(),
+        fail_reason: reason || "unknown",
+      },
+    }
+  );
+}

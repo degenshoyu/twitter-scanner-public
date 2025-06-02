@@ -4,6 +4,7 @@ import { logWithTimestamp, sleep } from "../utils/utils.js";
 import { pickCookieFile, markCookieInvalid } from "../utils/cookieManager.js";
 import { gotoSafe } from "../utils/utils.js";
 import { usePage, usePageWithQueue } from "../utils/puppeteerPoolManager.js";
+import { isTransientPuppeteerError } from "../utils/puppeteerErrorUtils.js";
 import { v4 as uuidv4 } from "uuid";
 import { warn } from "console";
 
@@ -18,6 +19,15 @@ export async function tweetRetweeters(
   retweetJobId,
   tweetJobId,
 ) {
+  if (page.isClosed()) {
+    logWithJobs(
+      "❌ tweetRetweeters aborted: page was already closed",
+      retweetJobId,
+      tweetJobId,
+    );
+    throw new Error("Puppeteer page is closed before scanning retweeters");
+  }
+
   const url = `https://x.com/${tweeter}/status/${tweetId}/retweets`;
   logWithJobs(`👀 Opening retweet page: ${url}`, retweetJobId, tweetJobId);
 
@@ -29,16 +39,34 @@ export async function tweetRetweeters(
   const maxNoGrowth = 8;
 
   while (true) {
-    const newUsers = await page.evaluate(() => {
-      return Array.from(
-        document.querySelectorAll(
-          '[data-testid="UserCell"] div[dir="ltr"] > span',
-        ),
-      )
-        .map((el) => el.textContent)
-        .filter((text) => text && text.startsWith("@"))
-        .map((text) => text.slice(1));
-    });
+    let newUsers = [];
+    try {
+      newUsers = await page.evaluate(() => {
+        return Array.from(
+          document.querySelectorAll(
+            '[data-testid="UserCell"] div[dir="ltr"] > span',
+          ),
+        )
+          .map((el) => el.textContent)
+          .filter((text) => text && text.startsWith("@"))
+          .map((text) => text.slice(1));
+      });
+    } catch (err) {
+      logWithJobs(
+        `❌ page.evaluate failed: ${err.message}`,
+        retweetJobId,
+        tweetJobId,
+      );
+
+      if (isTransientPuppeteerError(err)) {
+        logWithTimestamp(`⚠️ Transient Puppeteer Error: ${err.message}`, jobId);
+        throw new Error(
+          `Transient Puppeteer error (detached/closed): ${err.message}`,
+        );
+      } else {
+        throw err;
+      }
+    }
 
     let added = 0;
     for (const user of newUsers) {
@@ -69,7 +97,17 @@ export async function tweetRetweeters(
       break;
     }
 
-    await page.evaluate(() => window.scrollBy(0, window.innerHeight * 0.8));
+    try {
+      await page.evaluate(() => window.scrollBy(0, window.innerHeight * 0.8));
+    } catch (err) {
+      logWithJobs(
+        `⚠️ scroll evaluate failed: ${err.message}`,
+        retweetJobId,
+        tweetJobId,
+      );
+      throw err;
+    }
+
     await sleep(1800 + Math.random() * 800);
 
     scrollCount++;
@@ -85,7 +123,19 @@ export async function tweetRetweeters(
       retweetJobId,
       tweetJobId,
     );
-    const html = await page.content();
+
+    let html = "";
+    try {
+      html = await page.content();
+    } catch (err) {
+      logWithJobs(
+        `❌ page.content failed: ${err.message}`,
+        retweetJobId,
+        tweetJobId,
+      );
+      throw err;
+    }
+
     const dumpDir = path.join("data", "retweeter_dumps");
     fs.mkdirSync(dumpDir, { recursive: true });
     const dumpPath = path.join(dumpDir, `${retweetJobId}_${tweetId}.html`);
