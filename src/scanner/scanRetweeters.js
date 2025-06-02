@@ -1,16 +1,13 @@
 import fs from "fs";
 import path from "path";
-import { logWithTimestamp, sleep } from "../utils/utils.js";
+import { logWithTimestamp, sleep, logWithJobs } from "../utils/utils.js";
 import { pickCookieFile, markCookieInvalid } from "../utils/cookieManager.js";
 import { gotoSafe } from "../utils/utils.js";
 import { usePage, usePageWithQueue } from "../utils/puppeteerPoolManager.js";
 import { isTransientPuppeteerError } from "../utils/puppeteerErrorUtils.js";
+import { logToMongo } from "../utils/logger.js";
 import { v4 as uuidv4 } from "uuid";
 import { warn } from "console";
-
-function logWithJobs(message, retweetJobId, tweetJobId) {
-  logWithTimestamp(`[${retweetJobId}] [${tweetJobId}] ${message}`);
-}
 
 export async function tweetRetweeters(
   page,

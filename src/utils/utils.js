@@ -9,6 +9,15 @@ export function logWithTimestamp(message, job_id = null, module = "core") {
   logToMongo({ job_id, message: fullMessage, module }).catch(() => {});
 }
 
+export function logWithJobs(message, retweetJobId, tweetJobId, module = "core") {
+  const timestamp = new Date().toISOString();
+  const fullMessage = `[${retweetJobId}] [${tweetJobId}] ${message}`;
+  console.log(`[${timestamp}] ${fullMessage}`);
+
+  logToMongo({ job_id: retweetJobId, message: fullMessage, module }).catch(() => {});
+}
+
+
 export function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
