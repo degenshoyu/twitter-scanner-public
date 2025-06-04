@@ -25,10 +25,37 @@ export async function tweetRetweeters(
     throw new Error("Puppeteer page is closed before scanning retweeters");
   }
 
-  const url = `https://x.com/${tweeter}/status/${tweetId}/retweets`;
-  logWithJobs(`👀 Opening retweet page: ${url}`, retweetJobId, tweetJobId);
+  let actualTweeter = tweeter;
 
-  await gotoSafe(page, url, 60000);
+  try {
+    const tweetUrl = `https://x.com/${tweeter}/status/${tweetId}`;
+    await gotoSafe(page, tweetUrl, 45000);
+
+    const finalUrl = page.url();
+    const match = finalUrl.match(/^https:\/\/x\.com\/([^\/]+)\/status/);
+    actualTweeter = match?.[1] || tweeter;
+
+    logWithJobs(
+      `👁️ Real tweeter username resolved: ${actualTweeter}`,
+      retweetJobId,
+      tweetJobId,
+    );
+  } catch (e) {
+    logWithJobs(
+      `⚠️ Failed to resolve real tweeter, fallback to: ${tweeter}`,
+      retweetJobId,
+      tweetJobId,
+    );
+  }
+
+  const retweetUrl = `https://x.com/${actualTweeter}/status/${tweetId}/retweets`;
+  logWithJobs(
+    `👀 Opening retweet page: ${retweetUrl}`,
+    retweetJobId,
+    tweetJobId,
+  );
+
+  await gotoSafe(page, retweetUrl, 60000);
 
   const seenUsers = new Set();
   let scrollCount = 0;
@@ -39,8 +66,13 @@ export async function tweetRetweeters(
     let newUsers = [];
     try {
       newUsers = await page.evaluate(() => {
+        const retweetSection = document.querySelector(
+          'div[aria-label="Timeline: Reposts"]',
+        );
+        if (!retweetSection) return [];
+
         return Array.from(
-          document.querySelectorAll(
+          retweetSection.querySelectorAll(
             '[data-testid="UserCell"] div[dir="ltr"] > span',
           ),
         )
@@ -140,7 +172,10 @@ export async function tweetRetweeters(
     logWithJobs(`🧾 Dumped HTML to ${dumpPath}`, retweetJobId, tweetJobId);
   }
 
-  return [...seenUsers];
+  return {
+    retweeters: [...seenUsers],
+    actualTweeter,
+  };
 }
 
 export async function scanRetweetersForJob(db, tweetJobId, retweetJobId) {

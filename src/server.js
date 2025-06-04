@@ -5,14 +5,21 @@ import bodyParser from "body-parser";
 import puppeteer from "puppeteer-extra";
 import { searchTwitter } from "./scanner/searchTweets.js";
 import { createOrReuseJob } from "./utils/jobUtils.js";
-import { scanRetweetersForJob } from "./scanner/scanRetweeters.js";
+import {
+  scanRetweetersForJob,
+  tweetRetweeters,
+} from "./scanner/scanRetweeters.js";
 import { initLogger, getLogsCollection } from "./utils/logger.js";
-import { initPool, getPoolStatus } from "./utils/puppeteerPoolManager.js";
+import {
+  initPool,
+  getPoolStatus,
+  usePageWithQueue,
+} from "./utils/puppeteerPoolManager.js";
 import fs from "fs/promises";
 import path from "path";
 import dotenv from "dotenv";
 import { v4 as uuidv4 } from "uuid";
-import { logWithTimestamp } from "./utils/utils.js";
+import { logWithTimestamp, logWithJobs } from "./utils/utils.js";
 import { MongoClient } from "mongodb";
 import pLimit from "p-limit";
 
@@ -242,6 +249,101 @@ app.post("/job/retweeters", async (req, res) => {
     job_id,
     retweet_job_id,
     message: "Retweeter scan started in background",
+  });
+});
+
+app.post("/job/retweeters/by-id", async (req, res) => {
+  const { tweet_id, tweeter } = req.body;
+  if (!tweet_id) {
+    return res.status(400).json({ error: "Missing tweet_id" });
+  }
+
+  const retweet_job_id = `retweet_${Date.now()}_${uuidv4()}`;
+  logWithTimestamp(
+    `[retweet ${retweet_job_id}] [tweet ${tweet_id}] 📩 Single tweet retweet scan requested.`,
+  );
+
+  setImmediate(async () => {
+    const tweetsCol = db.collection("tweets");
+    const jobsCol = db.collection("jobs");
+
+    try {
+      await usePageWithQueue(retweet_job_id, async (page) => {
+        const fallbackTweeter = tweeter || "unknownuser";
+
+        const { retweeters, actualTweeter } = await tweetRetweeters(
+          page,
+          tweet_id,
+          fallbackTweeter,
+          retweet_job_id,
+          null,
+        );
+
+        await jobsCol.insertOne({
+          job_id: retweet_job_id,
+          type: "retweeters",
+          status: "processing",
+          tweet_ids: [tweet_id],
+          tweet_count: 1,
+          created_at: new Date(),
+          single_tweet: true,
+          target_tweeter: actualTweeter || tweeter || "unknownuser",
+        });
+
+        await tweetsCol.updateOne(
+          { tweetId: tweet_id },
+          {
+            $set: {
+              retweeters,
+              retweeters_count: retweeters.length,
+              retweeters_scanned_at: new Date(),
+              tweeter: actualTweeter || tweeter || "unknownuser",
+            },
+            $push: {
+              retweeters_history: {
+                scanned_at: new Date(),
+                job_id: retweet_job_id,
+                retweeters,
+              },
+            },
+          },
+          { upsert: true },
+        );
+
+        await jobsCol.updateOne(
+          { job_id: retweet_job_id },
+          { $set: { status: "completed", completed_at: new Date() } },
+        );
+
+        logWithJobs(
+          `✅ Completed single retweet scan of ${tweet_id} with ${retweeters.length} users`,
+          retweet_job_id,
+          null,
+        );
+      });
+    } catch (err) {
+      await jobsCol.updateOne(
+        { job_id: retweet_job_id },
+        {
+          $set: {
+            status: "failed",
+            error: err.message,
+            failed_at: new Date(),
+          },
+        },
+      );
+      logWithJobs(
+        `❌ Failed single retweet scan: ${err.message}`,
+        retweet_job_id,
+        null,
+      );
+    }
+  });
+
+  return res.json({
+    success: true,
+    retweet_job_id,
+    message: "Single tweet retweet scan started in background",
   });
 });
 
