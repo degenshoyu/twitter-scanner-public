@@ -222,32 +222,34 @@ export async function scanRetweetersForJob(db, tweetJobId, retweetJobId) {
         }
 
         try {
-          const retweeters = await tweetRetweeters(
-            page,
-            tweetId,
-            tweet.tweeter,
-            retweetJobId,
-            tweetJobId,
-          );
+          const { retweeters: retweeterList, actualTweeter } =
+            await tweetRetweeters(
+              page,
+              tweetId,
+              tweet.tweeter,
+              retweetJobId,
+              tweetJobId,
+            );
           await tweetsCol.updateOne(
             { tweetId },
             {
               $set: {
-                retweeters,
-                retweeters_count: retweeters.length,
+                retweeters: retweeterList,
+                retweeters_count: retweeterList.length,
                 retweeters_scanned_at: new Date(),
+                tweeter: actualTweeter,
               },
               $push: {
                 retweeters_history: {
                   scanned_at: new Date(),
                   job_id: retweetJobId,
-                  retweeters: retweeters,
+                  retweeters: retweeterList,
                 },
               },
             },
           );
           logWithJobs(
-            `✅ ${tweetId} ← ${retweeters.length} retweeters`,
+            `✅ ${tweetId} ← ${retweeterList.length} retweeters`,
             retweetJobId,
             tweetJobId,
           );
