@@ -85,13 +85,19 @@ async function restartBrowser(index, reason = null) {
   }
 
   const browser = await createBrowserInstance();
+  const cookiesPath = await pickCookieFile();
+  const cookies = JSON.parse(await fs.readFile(cookiesPath, "utf-8"));
+  const page = await browser.newPage();
+  await page.setCookie(...cookies);
+  await page.close();
+
   browserPool[index] = {
     browser,
     pagesInUse: 0,
     lastUsedJobId: null,
     lastAssignedAt: null,
     pageAssignedAt: null,
-    lastUsedCookie: null,
+    lastUsedCookie: cookiesPath,
     startedAt: Date.now(),
   };
 
@@ -164,7 +170,6 @@ export async function getPage(jobId = null) {
       const cookiesPath = await pickCookieFile();
 
       try {
-        const cookiesPath = b.lastUsedCookie;
         if (!cookiesPath) {
           throw new Error(`❌ No cookie file assigned to browser ${i}`);
         }
