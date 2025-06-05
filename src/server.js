@@ -4,6 +4,7 @@ import cors from "cors";
 import bodyParser from "body-parser";
 import puppeteer from "puppeteer-extra";
 import { searchTwitter } from "./scanner/searchTweets.js";
+import { fetchTweetById } from "./scanner/fetchTweetById.js";
 import { createOrReuseJob } from "./utils/jobUtils.js";
 import {
   scanRetweetersForJob,
@@ -224,6 +225,108 @@ app.get("/job/:jobId", async (req, res) => {
   res.json(response);
 });
 
+app.post("/tweet/by-id", async (req, res) => {
+  const { tweet_id, tweeter } = req.body;
+
+  if (!tweet_id) {
+    return res.status(400).json({ error: "Missing tweet_id" });
+  }
+
+  const tweet_job_id = `tweet_${Date.now()}_${uuidv4()}`;
+  logWithTimestamp(
+    `[${tweet_job_id}] 📩 Single tweet scan requested: ${tweet_id}`,
+  );
+
+  await jobsCollection.insertOne({
+    job_id: tweet_job_id,
+    type: "tweet_by_id",
+    status: "processing",
+    tweet_id,
+    created_at: new Date(),
+  });
+
+  setImmediate(async () => {
+    const tweetsCol = db.collection("tweets");
+    const jobsCol = db.collection("jobs");
+
+    try {
+      await usePageWithQueue(tweet_job_id, async (page) => {
+        const result = await fetchTweetById(
+          page,
+          tweet_id,
+          tweeter,
+          tweet_job_id,
+        );
+
+        if (!result || !result.tweetId) {
+          throw new Error("Failed to fetch tweet content.");
+        }
+
+        const { history, ...restResult } = result;
+
+        await tweetsCol.updateOne(
+          { tweetId: result.tweetId },
+          {
+            $set: {
+              ...restResult,
+              textContent: result.text,
+              last_scanned_at: new Date(),
+            },
+            $setOnInsert: {
+              initial_scanned_at: new Date(),
+            },
+            $push: {
+              history: history[0],
+            },
+          },
+          { upsert: true },
+        );
+
+        await jobsCol.updateOne(
+          { job_id: tweet_job_id },
+          {
+            $set: {
+              status: "completed",
+              completed_at: new Date(),
+              tweet_ids: [result.tweetId],
+              matched_tweets: [result.tweetId],
+            },
+          },
+        );
+
+        logWithJobs(
+          `✅ Fetched tweet ${result.tweetId} by ${result.tweeter}`,
+          tweet_job_id,
+          null,
+        );
+      });
+    } catch (err) {
+      await jobsCol.updateOne(
+        { job_id: tweet_job_id },
+        {
+          $set: {
+            status: "failed",
+            error: err.message,
+            failed_at: new Date(),
+          },
+        },
+      );
+
+      logWithJobs(
+        `❌ Failed to fetch tweet: ${err.message}`,
+        tweet_job_id,
+        null,
+      );
+    }
+  });
+
+  return res.json({
+    success: true,
+    tweet_job_id,
+    message: "Tweet scan started in background",
+  });
+});
+
 app.post("/job/retweeters", async (req, res) => {
   const { job_id } = req.body;
   if (!job_id) return res.status(400).json({ error: "Missing job_id" });
@@ -263,6 +366,17 @@ app.post("/job/retweeters/by-id", async (req, res) => {
     `[retweet ${retweet_job_id}] [tweet ${tweet_id}] 📩 Single tweet retweet scan requested.`,
   );
 
+  await jobsCollection.insertOne({
+    job_id: retweet_job_id,
+    type: "retweeters",
+    status: "processing",
+    tweet_ids: [tweet_id],
+    tweet_count: 1,
+    created_at: new Date(),
+    single_tweet: true,
+    target_tweeter: "pending",
+  });
+
   setImmediate(async () => {
     const tweetsCol = db.collection("tweets");
     const jobsCol = db.collection("jobs");
@@ -279,16 +393,14 @@ app.post("/job/retweeters/by-id", async (req, res) => {
           null,
         );
 
-        await jobsCol.insertOne({
-          job_id: retweet_job_id,
-          type: "retweeters",
-          status: "processing",
-          tweet_ids: [tweet_id],
-          tweet_count: 1,
-          created_at: new Date(),
-          single_tweet: true,
-          target_tweeter: actualTweeter || tweeter || "unknownuser",
-        });
+        await jobsCol.updateOne(
+          { job_id: retweet_job_id },
+          {
+            $set: {
+              target_tweeter: actualTweeter || tweeter || "unknownuser",
+            },
+          },
+        );
 
         await tweetsCol.updateOne(
           { tweetId: tweet_id },

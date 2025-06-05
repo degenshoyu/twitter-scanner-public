@@ -33,19 +33,37 @@ export async function tweetRetweeters(
 
     const finalUrl = page.url();
     const match = finalUrl.match(/^https:\/\/x\.com\/([^\/]+)\/status/);
-    actualTweeter = match?.[1] || tweeter;
+    const resolved = match?.[1];
 
-    logWithJobs(
-      `👁️ Real tweeter username resolved: ${actualTweeter}`,
-      retweetJobId,
-      tweetJobId,
-    );
+    if (resolved && resolved !== "unknownuser") {
+      actualTweeter = resolved;
+      logWithJobs(
+        `👁️ Real tweeter username resolved from URL: ${actualTweeter}`,
+        retweetJobId,
+        tweetJobId,
+      );
+    } else if (tweeter && tweeter !== "unknownuser") {
+      actualTweeter = tweeter;
+      logWithJobs(
+        `⚠️ Could not resolve tweeter from URL. Using fallback: ${tweeter}`,
+        retweetJobId,
+        tweetJobId,
+      );
+    } else {
+      actualTweeter = "unknownuser";
+      logWithJobs(
+        `❌ Failed to resolve tweeter. Using default: unknownuser`,
+        retweetJobId,
+        tweetJobId,
+      );
+    }
   } catch (e) {
     logWithJobs(
-      `⚠️ Failed to resolve real tweeter, fallback to: ${tweeter}`,
+      `❌ Exception while opening tweet page: ${e.message}`,
       retweetJobId,
       tweetJobId,
     );
+    actualTweeter = tweeter || "unknownuser";
   }
 
   const retweetUrl = `https://x.com/${actualTweeter}/status/${tweetId}/retweets`;
