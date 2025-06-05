@@ -5,6 +5,7 @@ import bodyParser from "body-parser";
 import puppeteer from "puppeteer-extra";
 import { searchTwitter } from "./scanner/searchTweets.js";
 import { fetchTweetById } from "./scanner/fetchTweetById.js";
+import { getUserInfoByUsername } from "./scanner/getUser.js";
 import { createOrReuseJob } from "./utils/jobUtils.js";
 import {
   scanRetweetersForJob,
@@ -46,6 +47,7 @@ await mongoClient.connect();
 const db = mongoClient.db("twscanner");
 const jobsCollection = db.collection("jobs");
 const tweetsCollection = db.collection("tweets");
+const usersCollection = db.collection("users");
 
 await initLogger();
 
@@ -174,6 +176,33 @@ app.get("/job/:jobId", async (req, res) => {
           : job.status === "failed"
             ? "Retweeter scan failed."
             : "Retweeter scan is processing.",
+    });
+  }
+
+  if (job.type === "user_by_username") {
+    const userData = await usersCollection.findOne({
+      screen_name: job.screen_name,
+    });
+
+    return res.json({
+      job_id: job.job_id,
+      status: job.status,
+      ...(job.error && { error: job.error }),
+      ...(userData && {
+        user: {
+          twitter_id: userData.twitter_id,
+          screen_name: userData.screen_name,
+          nick_name: userData.nick_name,
+          description: userData.description,
+          avatar: userData.image?.contentUrl,
+          avatar_thumb: userData.image?.thumbnailUrl,
+          followings: userData.followings,
+          followers: userData.followers,
+          tweets: userData.tweets,
+          dateCreated: userData.dateCreated,
+          last_scanned_at: userData.last_scanned_at,
+        },
+      }),
     });
   }
 
@@ -479,6 +508,86 @@ app.get("/logs", async (req, res) => {
     console.error("❌ Error fetching logs:", err);
     res.status(500).json({ error: "Internal Server Error" });
   }
+});
+
+app.post("/user/by-username", async (req, res) => {
+  const { screen_name } = req.body;
+  if (!screen_name || typeof screen_name !== "string") {
+    return res.status(400).json({ error: "Missing screen_name" });
+  }
+
+  const user_job_id = `user_${Date.now()}_${uuidv4()}`;
+  logWithTimestamp(`[${user_job_id}] 📩 User scan requested: @${screen_name}`);
+
+  await jobsCollection.insertOne({
+    job_id: user_job_id,
+    type: "user_by_username",
+    screen_name,
+    status: "processing",
+    created_at: new Date(),
+  });
+
+  setImmediate(async () => {
+    try {
+      await usePageWithQueue(user_job_id, async (page) => {
+        const userInfo = await getUserInfoByUsername(
+          page,
+          screen_name,
+          user_job_id,
+        );
+
+        if (!userInfo || !userInfo.twitter_id) {
+          throw new Error("Failed to extract user info.");
+        }
+
+        await usersCollection.updateOne(
+          { twitter_id: userInfo.twitter_id },
+          {
+            $set: {
+              ...userInfo,
+              screen_name,
+              last_scanned_at: new Date(),
+            },
+            $setOnInsert: {
+              created_at: new Date(),
+            },
+          },
+          { upsert: true },
+        );
+
+        await jobsCollection.updateOne(
+          { job_id: user_job_id },
+          {
+            $set: {
+              status: "completed",
+              completed_at: new Date(),
+              twitter_id: userInfo.twitter_id,
+            },
+          },
+        );
+
+        logWithJobs(`✅ Fetched user @${screen_name}`, user_job_id, null);
+      });
+    } catch (err) {
+      await jobsCollection.updateOne(
+        { job_id: user_job_id },
+        {
+          $set: {
+            status: "failed",
+            error: err.message,
+            failed_at: new Date(),
+          },
+        },
+      );
+      logWithJobs(`❌ Failed to fetch user: ${err.message}`, user_job_id, null);
+    }
+  });
+
+  res.json({
+    success: true,
+    user_job_id,
+    message: "User scan started in background",
+  });
 });
 
 app.get("/pool/status", (req, res) => {
