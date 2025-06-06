@@ -1,22 +1,44 @@
 import { logToMongo } from "./logger.js";
+import path from "path";
 
 export function logWithTimestamp(message, job_id = null, module = "core") {
   const timestamp = new Date().toISOString();
   const jobInfo = job_id ? `[${job_id}] ` : "";
-  const fullMessage = `${jobInfo} ${message}`;
+  const fullMessage = `${jobInfo}[${module}] ${message}`;
   console.log(`[${timestamp}]${fullMessage}`);
 
   logToMongo({ job_id, message: fullMessage, module }).catch(() => {});
 }
 
-export function logWithJobs(message, retweetJobId, tweetJobId, module = "core") {
+export function logWithJobs(
+  message,
+  retweetJobId,
+  tweetJobId,
+  module = "core",
+) {
   const timestamp = new Date().toISOString();
-  const fullMessage = `[${retweetJobId}] [${tweetJobId}] ${message}`;
-  console.log(`[${timestamp}] ${fullMessage}`);
 
-  logToMongo({ job_id: retweetJobId, message: fullMessage, module }).catch(() => {});
+  const prefix = [
+    tweetJobId ? `[${tweetJobId}]` : null,
+    retweetJobId ? `[${retweetJobId}]` : null,
+    `[${module}]`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  const fullMessage = `${prefix} ${message}`;
+  console.log(`[${timestamp}]${fullMessage}`);
+
+  const job_id = tweetJobId || retweetJobId || null;
+
+  logToMongo({
+    job_id,
+    tweet_job_id: tweetJobId || null,
+    retweet_job_id: retweetJobId || null,
+    module,
+    message: fullMessage,
+  }).catch(() => {});
 }
-
 
 export function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -61,7 +83,7 @@ export function buildSearchUrl({
 export async function gotoSafe(
   page,
   url,
-  timeout = 25000,
+  timeout = 30000,
   retries = 2,
   jobId = null,
 ) {
@@ -73,7 +95,7 @@ export async function gotoSafe(
     } catch (err) {
       lastErr = err;
       logWithTimestamp(
-        `❌ GOTO attempt ${i + 1} failed: ${err.message}`,
+        `❌ GOTO attempt ${i + 1} failed: ${err.message} | URL: ${url}`,
         jobId,
       );
       await sleep(2000 + Math.random() * 2000);

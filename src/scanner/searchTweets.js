@@ -5,6 +5,7 @@ import path from "path";
 import {
   buildSearchUrl,
   logWithTimestamp,
+  logWithJobs,
   sleep,
   gotoSafe,
 } from "../utils/utils.js";
@@ -19,7 +20,7 @@ async function gentleScroll(page) {
   try {
     await page.evaluate(() => window.scrollBy(0, window.innerHeight * 0.8));
   } catch (err) {
-    logWithTimestamp(`⚠️ gentleScroll error: ${err.message}`);
+    logWithJobs(`⚠️ gentleScroll error: ${err.message}`, null, jobId, "search");
     throw err;
   }
   await new Promise((resolve) =>
@@ -34,7 +35,12 @@ async function gentleScroll(page) {
       return scrollTop + clientHeight >= scrollHeight - 50;
     });
   } catch (err) {
-    logWithTimestamp(`⚠️ evaluate atBottom failed: ${err.message}`);
+    logWithJobs(
+      `⚠️ evaluate atBottom failed: ${err.message}`,
+      null,
+      jobId,
+      "search",
+    );
     throw err;
   }
   return atBottom;
@@ -46,13 +52,18 @@ async function maybeSlightScrollUp(page, jobId) {
     try {
       await page.evaluate(() => window.scrollBy(0, -window.innerHeight * 0.3));
     } catch (err) {
-      logWithTimestamp(`⚠️ maybeSlightScrollUp error: ${err.message}`);
+      logWithJobs(
+        `⚠️ maybeSlightScrollUp error: ${err.message}`,
+        null,
+        jobId,
+        "search",
+      );
       throw err;
     }
     await new Promise((resolve) =>
       setTimeout(resolve, 1000 + Math.random() * 2000),
     );
-    logWithTimestamp("🔄 Slight scroll up triggered.", jobId);
+    logWithJobs("🔄 Slight scroll up triggered.", null, jobId, "search");
   }
 }
 
@@ -65,7 +76,12 @@ async function isEndOfResults(page, prevArticleCount) {
       return document.querySelectorAll("article").length;
     });
   } catch (err) {
-    logWithTimestamp(`⚠️ isEndOfResults articleCount error: ${err.message}`);
+    logWithJobs(
+      `⚠️ isEndOfResults articleCount error: ${err.message}`,
+      null,
+      jobId,
+      "search",
+    );
     throw err;
   }
 
@@ -76,7 +92,12 @@ async function isEndOfResults(page, prevArticleCount) {
       );
     });
   } catch (err) {
-    logWithTimestamp(`⚠️ isEndOfResults loadingExists error: ${err.message}`);
+    logWithJobs(
+      `⚠️ isEndOfResults loadingExists error: ${err.message}`,
+      null,
+      jobId,
+      "search",
+    );
     throw err;
   }
 
@@ -198,7 +219,12 @@ export async function searchTwitter(
       } finally {
       }
 
-      logWithTimestamp(`💾 Saving ${tweets.length} tweets...`, jobId);
+      logWithJobs(
+        `💾 Saving ${tweets.length} tweets...`,
+        null,
+        jobId,
+        "search",
+      );
       const now = new Date();
 
       if (tweetsCollection && jobsCollection && jobId && tweets.length > 0) {
@@ -272,16 +298,24 @@ export async function searchTwitter(
       if (options.cookiesPath) {
         markCookieInvalid(options.cookiesPath);
       }
-      logWithTimestamp(
+      logWithJobs(
         `❌ Error on attempt ${attempt}/${maxRetries}: ${err.message}`,
+        null,
+        jobId,
+        "search",
       );
       if (proxyServer) {
-        logWithTimestamp(`🌐 Using proxy: ${proxyServer}`);
+        logWithJobs(`🌐 Using proxy: ${proxyServer}`, null, jobId, "search");
       }
       if (attempt >= maxRetries || !isTransientPuppeteerError(err)) {
         throw new Error("Max retries reached. Giving up.");
       }
-      logWithTimestamp("🔄 Retrying with new browser instance...");
+      logWithJobs(
+        "🔄 Retrying with new browser instance...",
+        null,
+        jobId,
+        "search",
+      );
       await sleep(3000 + Math.random() * 2000);
     }
   }
@@ -303,9 +337,11 @@ async function searchTwitterCore({
 
   try {
     if (page.isClosed()) {
-      logWithTimestamp(
+      logWithJobs(
         "❌ searchTwitterCore aborted: page was already closed",
+        null,
         jobId,
+        "search",
       );
       throw new Error(
         "Puppeteer page is closed before running searchTwitterCore",
@@ -328,14 +364,16 @@ async function searchTwitterCore({
 
     const proxyServer = process.env.HTTP_PROXY || null;
 
-    logWithTimestamp(
+    logWithJobs(
       `🔍 Searching (live): ${searchUrlLive} | Params: ${JSON.stringify({
         screen_name,
         keyword,
         start_date,
         end_date,
       })}`,
+      null,
       jobId,
+      "search",
     );
 
     await gotoSafe(page, searchUrlLive, 25000, 2, jobId);
@@ -344,26 +382,37 @@ async function searchTwitterCore({
     try {
       tweets = await scrapeTweets(page);
     } catch (err) {
-      logWithTimestamp(`❌ scrapeTweets failed: ${err.message}`, jobId);
+      logWithJobs(
+        `❌ scrapeTweets failed: ${err.message}`,
+        null,
+        jobId,
+        "search",
+      );
       throw err;
     }
 
     if (tweets.length === 0) {
-      logWithTimestamp(
+      logWithJobs(
         "🔁 Live mode found no tweets, retrying without &f=live...",
+        null,
         jobId,
+        "search",
       );
-      logWithTimestamp(
+      logWithJobs(
         `🔍 Retrying with plain search: ${searchUrlPlain}`,
+        null,
         jobId,
+        "search",
       );
       await gotoSafe(page, searchUrlPlain, 60000, 2, jobId);
       try {
         tweets = await scrapeTweets(page);
       } catch (err) {
-        logWithTimestamp(
+        logWithJobs(
           `❌ scrapeTweets (final pre-scroll) failed: ${err.message}`,
+          null,
           jobId,
+          "search",
         );
         throw err;
       }
@@ -374,16 +423,23 @@ async function searchTwitterCore({
       try {
         pageTitle = await page.title();
       } catch (err) {
-        logWithTimestamp(`⚠️ page.title() failed: ${err.message}`, jobId);
+        logWithJobs(
+          `⚠️ page.title() failed: ${err.message}`,
+          null,
+          jobId,
+          "search",
+        );
       }
 
       let bodyText = "";
       try {
         bodyText = await page.evaluate(() => document.body.innerText);
       } catch (err) {
-        logWithTimestamp(
+        logWithJobs(
           `⚠️ page.evaluate(body.innerText) failed: ${err.message}`,
+          null,
           jobId,
+          "search",
         );
       }
 
@@ -403,9 +459,11 @@ async function searchTwitterCore({
         .catch(() => false);
 
       if (emptyStateFound) {
-        logWithTimestamp(
+        logWithJobs(
           `🛑 No tweets found for @${screen_name} between ${start_date} and ${end_date}.`,
+          null,
           jobId,
+          "search",
         );
         return [];
       }
@@ -436,7 +494,7 @@ async function searchTwitterCore({
         });
       });
     } catch (err) {
-      logWithTimestamp("No popup to close.", jobId);
+      logWithJobs("No popup to close.", null, jobId, "search");
     }
 
     const emptyStateFound = await page
@@ -445,9 +503,11 @@ async function searchTwitterCore({
       .catch(() => false);
 
     if (emptyStateFound) {
-      logWithTimestamp(
+      logWithJobs(
         `🛑 No tweets found for @${screen_name} between ${start_date} and ${end_date}.`,
+        null,
         jobId,
+        "search",
       );
       return [];
     }
@@ -455,9 +515,11 @@ async function searchTwitterCore({
     try {
       tweets = await scrapeTweets(page);
     } catch (err) {
-      logWithTimestamp(
+      logWithJobs(
         `❌ scrapeTweets (plain fallback) failed: ${err.message}`,
+        null,
         jobId,
+        "search",
       );
       throw err;
     }
@@ -466,14 +528,24 @@ async function searchTwitterCore({
     try {
       rawHtml = await page.content();
     } catch (err) {
-      logWithTimestamp(`❌ page.content failed: ${err.message}`, jobId);
+      logWithJobs(
+        `❌ page.content failed: ${err.message}`,
+        null,
+        jobId,
+        "search",
+      );
       throw err;
     }
 
     try {
       await fs.writeFile(`./data/rawPage_${timestamp}.html`, rawHtml);
     } catch (e) {
-      logWithTimestamp(`❗ Failed to write raw HTML: ${e.message}`, jobId);
+      logWithJobs(
+        `❗ Failed to write raw HTML: ${e.message}`,
+        null,
+        jobId,
+        "search",
+      );
     }
 
     const invalids = tweets.filter((t) => t.__invalid);
@@ -481,19 +553,23 @@ async function searchTwitterCore({
       try {
         const invalidPath = path.join(outputDir, `invalid_${timestamp}.json`);
         await fs.writeFile(invalidPath, JSON.stringify(invalids, null, 2));
-        logWithTimestamp(
+        logWithJobs(
           `⚠️ Saved ${invalids.length} invalid tweets to ${invalidPath}`,
+          null,
           jobId,
+          "search",
         );
       } catch (e) {
-        logWithTimestamp(
+        logWithJobs(
           `❗ Failed to write invalid tweets: ${e.message}`,
+          null,
           jobId,
+          "search",
         );
       }
     }
 
-    logWithTimestamp(`📄 Initial tweets: ${tweets.length}`, jobId);
+    logWithJobs(`📄 Initial tweets: ${tweets.length}`, null, jobId, "search");
 
     let scrollCount = 0;
     let noNewTweetsCounter = 0;
@@ -513,9 +589,11 @@ async function searchTwitterCore({
       );
 
       if (atBottom && trulyNewTweets.length === 0) {
-        logWithTimestamp(
+        logWithJobs(
           "🚀 Detected near bottom and no new tweets, ending early...",
+          null,
           jobId,
+          "search",
         );
         break;
       }
@@ -524,21 +602,32 @@ async function searchTwitterCore({
         seenTweetIds.add(t.tweetId);
       }
 
-      logWithTimestamp(
+      logWithJobs(
         `🔍 Raw tweets scraped this scroll: ${newTweets.length}`,
+        null,
         jobId,
+        "search",
       );
-      logWithTimestamp(
+      logWithJobs(
         `✨ Truly new tweets found: ${trulyNewTweets.length}`,
+        null,
         jobId,
+        "search",
       );
       if (trulyNewTweets.length > 0) {
-        logWithTimestamp(
+        logWithJobs(
           `✨ New tweet_ids: [${trulyNewTweets.map((t) => t.tweetId).join(", ")}]`,
+          null,
           jobId,
+          "search",
         );
       } else {
-        logWithTimestamp(`🛑 No truly new tweets found this scroll.`, jobId);
+        logWithJobs(
+          `🛑 No truly new tweets found this scroll.`,
+          null,
+          jobId,
+          "search",
+        );
       }
 
       tweets = tweets.concat(trulyNewTweets);
@@ -553,13 +642,20 @@ async function searchTwitterCore({
           ),
         );
       } catch (e) {
-        logWithTimestamp(
+        logWithJobs(
           `❗ Failed to save scroll tweets: ${e.message}`,
+          null,
           jobId,
+          "search",
         );
       }
 
-      logWithTimestamp(`💾 Saved ${tweets.length} total unique tweets.`, jobId);
+      logWithJobs(
+        `💾 Saved ${tweets.length} total unique tweets.`,
+        null,
+        jobId,
+        "search",
+      );
 
       let currentArticleCount = 0;
       try {
@@ -567,9 +663,11 @@ async function searchTwitterCore({
           () => document.querySelectorAll("article").length,
         );
       } catch (err) {
-        logWithTimestamp(
+        logWithJobs(
           `⚠️ scroll: currentArticleCount error: ${err.message}`,
+          null,
           jobId,
+          "search",
         );
         throw err;
       }
@@ -586,23 +684,35 @@ async function searchTwitterCore({
         noArticleGrowthCounter >= maxNoGrowthScrolls &&
         (await isEndOfResults(page, lastArticleCount))
       ) {
-        logWithTimestamp(
+        logWithJobs(
           "✅ No article growth for multiple scrolls, ending...",
+          null,
           jobId,
+          "search",
         );
         break;
       }
 
       scrollCount++;
       if (scrollCount >= 200) {
-        logWithTimestamp("🚫 Max scrolls reached. Stopping scroll.", jobId);
+        logWithJobs(
+          "🚫 Max scrolls reached. Stopping scroll.",
+          null,
+          jobId,
+          "search",
+        );
         break;
       }
     }
 
     return tweets;
   } catch (err) {
-    logWithTimestamp(`❌ searchTwitterCore failed: ${err.message}`, jobId);
+    logWithJobs(
+      `❌ searchTwitterCore failed: ${err.message}`,
+      null,
+      jobId,
+      "search",
+    );
     throw err;
   }
 }

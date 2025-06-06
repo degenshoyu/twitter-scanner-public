@@ -165,18 +165,39 @@ app.get("/job/:jobId", async (req, res) => {
       };
     });
 
-    return res.json({
+    const baseResponse = {
       job_id: job.job_id,
       status: job.status,
       results,
       ...(job.error && { error: job.error }),
-      message:
-        job.status === "completed"
-          ? "Retweeter scan completed."
-          : job.status === "failed"
-            ? "Retweeter scan failed."
-            : "Retweeter scan is processing.",
-    });
+    };
+
+    if (job.status === "completed") {
+      baseResponse.message = "Retweeter scan completed.";
+      baseResponse.results = results;
+    } else if (job.status === "failed") {
+      baseResponse.message = "Retweeter scan failed.";
+    } else if (job.status === "processing") {
+      baseResponse.message =
+        "Retweeter scan is still being processed. Please try again later.";
+      baseResponse.tweet_ids = job.tweet_ids || [];
+      baseResponse.single_tweet = job.single_tweet || false;
+      baseResponse.target_tweeter = job.target_tweeter || null;
+    }
+
+    if (job.single_tweet) {
+      return res.json({
+        ...baseResponse,
+        tweet_id: tweetIds[0] || null,
+        tweeter: job.target_tweeter || null,
+        result: results[0] || {},
+      });
+    } else {
+      return res.json({
+        ...baseResponse,
+        results,
+      });
+    }
   }
 
   if (job.type === "user_by_username") {
@@ -184,9 +205,20 @@ app.get("/job/:jobId", async (req, res) => {
       screen_name: job.screen_name,
     });
 
+    if (job.status === "processing") {
+      return res.json({
+        job_id: job.job_id,
+        status: job.status,
+        screen_name: job.screen_name,
+        created_at: job.created_at,
+        message: "User scan is still being processed. Please try again later.",
+      });
+    }
+
     return res.json({
       job_id: job.job_id,
       status: job.status,
+      screen_name: job.screen_name,
       ...(job.error && { error: job.error }),
       ...(userData && {
         user: {
@@ -218,6 +250,10 @@ app.get("/job/:jobId", async (req, res) => {
     ...(job.error && { error: job.error }),
   };
 
+  if (job.type === "tweet_by_id") {
+    response.tweet_id = job.tweet_id;
+  }
+
   if (job.status === "completed") {
     const tweetIds = job.matched_tweets || [];
     const tweets = tweetIds.length
@@ -248,7 +284,12 @@ app.get("/job/:jobId", async (req, res) => {
   } else if (job.status === "failed") {
     response.message = "Job failed during execution.";
   } else if (job.status === "processing") {
-    response.message = "Job is still being processed. Please try again later.";
+    response.message =
+      "Tweet scan is still being processed. Please try again later.";
+    response.screen_name = job.params?.screen_name || null;
+    response.keyword = job.params?.keyword || null;
+    response.start_date = job.params?.start_date || null;
+    response.end_date = job.params?.end_date || null;
   }
 
   res.json(response);
@@ -363,7 +404,7 @@ app.post("/job/retweeters", async (req, res) => {
   const retweet_job_id = `retweet_${Date.now()}_${uuidv4()}`;
 
   logWithTimestamp(
-    `[retweet ${retweet_job_id}] [src ${job_id}] 📩 Retweet scan requested.`,
+    `[${retweet_job_id}] [${job_id}] 📩 Retweet scan requested.`,
   );
 
   setImmediate(async () => {
@@ -371,7 +412,7 @@ app.post("/job/retweeters", async (req, res) => {
       await scanRetweetersForJob(db, job_id, retweet_job_id);
     } catch (err) {
       logWithTimestamp(
-        `[retweet ${retweet_job_id}] [src ${job_id}] ❌ Retweeter scan failed: ${err.message}`,
+        `[${retweet_job_id}] [${job_id}] ❌ Retweeter scan failed: ${err.message}`,
       );
     }
   });

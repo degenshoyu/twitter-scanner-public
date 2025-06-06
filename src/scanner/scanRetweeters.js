@@ -38,7 +38,7 @@ export async function tweetRetweeters(
     if (resolved && resolved !== "unknownuser") {
       actualTweeter = resolved;
       logWithJobs(
-        `👁️ Real tweeter username resolved from URL: ${actualTweeter}`,
+        `👁️ Resolved tweeter username: ${actualTweeter}`,
         retweetJobId,
         tweetJobId,
       );
@@ -217,11 +217,7 @@ export async function scanRetweetersForJob(db, tweetJobId, retweetJobId) {
   const tweetIds = job.matched_tweets || [];
   if (!tweetIds.length) throw new Error("No tweets in job");
 
-  logWithJobs(
-    `🚀 Starting retweeter scan job: ${retweetJobId}`,
-    retweetJobId,
-    tweetJobId,
-  );
+  logWithJobs(`🚀 Starting retweeter scan`, retweetJobId, tweetJobId);
 
   const usePool = process.env.USE_BROWSER_POOL === "true";
   const cookiesPath = await pickCookieFile();
@@ -302,7 +298,7 @@ export async function scanRetweetersForJob(db, tweetJobId, retweetJobId) {
   }
 
   logWithJobs(
-    `🏁 Retweeter scan complete: ${retweetJobId}`,
+    `🏁 Retweeter scan finished: ${tweetIds.length} tweets scanned.`,
     retweetJobId,
     tweetJobId,
   );
