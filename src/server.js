@@ -849,7 +849,7 @@ app.listen(port, async () => {
   }
   if (process.env.ENABLE_LIVE_WATCHER === "true") {
     import("./telegram/liveWatcherTgLight.js").then((mod) => {
-      mod.runLightWatcher();
+      mod.startWatcherLoop();
     });
   }
 });

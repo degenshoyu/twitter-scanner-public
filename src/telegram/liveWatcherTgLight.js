@@ -47,25 +47,31 @@ function escapeMarkdown(text) {
 }
 
 async function sendTweetToChat(tweet, chatId) {
-  const preview = tweet.textContent.slice(0, 100).replace(/\n/g, " ");
-  logWithTimestamp(`[liveWatcherTgLight] 📝 ${preview}...`);
+  const dateStr = formatDate(tweet.datetime);
+  const username = tweet.tweeter;
+  const handleMatch = tweet.statusLink.match(/twitter\.com\/([^/]+)/);
+  const handle = handleMatch ? handleMatch[1] : username;
 
-  const lastSeen = await getLastSeenTweet(chatId, tweet.tweeter);
-  logWithTimestamp(
-    `[liveWatcherTgLight] ⏱️ Chat ${chatId} lastSeen: ${lastSeen}`,
-  );
+  const content = tweet.textContent.slice(0, 300).replace(/\n/g, " ");
+  const cleanContent = content.replace(/Load video/g, "").trim();
 
-  const formatted = `
-  👤 *${escapeMarkdown(tweet.tweeter)}*
-  🕒 _${escapeMarkdown(formatDate(tweet.datetime))}_
-  📝 ${escapeMarkdown(escapeMarkdown(tweet.textContent))}
-  💬 ${escapeMarkdown(tweet.replies)} 🔁 ${escapeMarkdown(tweet.retweets)} ❤️ ${escapeMarkdown(tweet.likes)} 👁 ${escapeMarkdown(tweet.views)}
+  const message = `
+👤 *${escapeMarkdown(username)}* [@${escapeMarkdown(handle)}](https://twitter.com/${escapeMarkdown(handle)})
+🕒 _${escapeMarkdown(dateStr)}_
 
-  [🔗 View Tweet](${escapeMarkdown(tweet.statusLink)})
-  `;
-  await bot.sendMessage(chatId, formatted, { parse_mode: "MarkdownV2" });
+📝 ${escapeMarkdown(cleanContent)}
+
+💬 ${tweet.replies}    🔁 ${tweet.retweets}    ❤️ ${tweet.likes}    👁 ${tweet.views}
+
+[🔗 View Tweet](${escapeMarkdown(tweet.statusLink)})
+`;
+
+  await bot.sendMessage(chatId, message, {
+    parse_mode: "MarkdownV2",
+    disable_web_page_preview: false, // true if you want it cleaner
+  });
+
   await updateLastSeenTweet(chatId, tweet.tweeter, tweet.tweetId);
-
   logWithTimestamp(
     `[liveWatcherTgLight] 📩 Sent tweet ${tweet.tweetId} to chat ${chatId}`,
   );
@@ -106,6 +112,14 @@ async function saveTweetToMongo(tweet, seenSet) {
 export async function runLightWatcher() {
   logWithTimestamp("🪶 Starting liveWatcherTgLight...");
   const groups = await getGroupedWatchTargets();
+
+  if (!groups.length) {
+    logWithTimestamp(
+      `[liveWatcherTgLight] ⚠️ No active watch groups at startup, sleeping...`,
+    );
+    await sleep(15000);
+    return;
+  }
 
   logWithTimestamp(
     `[liveWatcherTgLight] 👀 Initial watch targets: ${groups.map((g) => g.join(", ")).join(" | ")}`,
@@ -167,6 +181,14 @@ export async function runLightWatcher() {
         );
 
         const latestGroups = await getGroupedWatchTargets();
+
+        if (!latestGroups.length) {
+          logWithTimestamp(
+            `[liveWatcherTgLight] ⚠️ No active watch targets, exiting watcher.`,
+          );
+          await release();
+          return;
+        }
 
         logWithTimestamp(
           `[liveWatcherTgLight] 📡 Fetched latest watch groups: ${latestGroups.map((g) => g.join(", ")).join(" | ")}`,
@@ -266,4 +288,11 @@ export async function runLightWatcher() {
   }
 }
 
-await runLightWatcher();
+export async function startWatcherLoop() {
+  while (true) {
+    await runLightWatcher();
+    await sleep(10000);
+  }
+}
+
+await startWatcherLoop();
