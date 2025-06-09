@@ -848,8 +848,8 @@ app.listen(port, async () => {
     console.error("❌ Failed to detect proxy IP:", err.message);
   }
   if (process.env.ENABLE_LIVE_WATCHER === "true") {
-    import("./telegram/liveWatcherTgLight.js").then((mod) => {
-      mod.startWatcherLoop();
+    import("./telegram/entry.js").then((mod) => {
+      mod.startEntry();
     });
   }
 });

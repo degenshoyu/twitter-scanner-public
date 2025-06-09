@@ -1,5 +1,6 @@
-// src/telegram/telegramBot.js
+// src/telegram/commands.js
 import TelegramBot from "node-telegram-bot-api";
+import { setupWelcomeMenu } from "./welcomeMenu.js";
 import dotenv from "dotenv";
 import {
   addWatchTargets,
@@ -25,15 +26,10 @@ const bot = new TelegramBot(process.env.TELEGRAM_BOT_TOKEN, {
 
 logBot("🤖 Telegram Bot started and polling...");
 
+setupWelcomeMenu(bot);
+
 bot.on("polling_error", (err) => {
   logBot(`❌ Polling error: ${err.message}`);
-});
-
-bot.onText(/\/start/, (msg) => {
-  bot.sendMessage(
-    msg.chat.id,
-    "👋 Welcome to Twitter Live Watcher Bot!\nUse /watch, /unwatch, /status to manage your watchlist.",
-  );
 });
 
 bot.onText(/\/watch (.+)/, async (msg, match) => {

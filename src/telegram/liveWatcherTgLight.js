@@ -1,5 +1,6 @@
 // src/telegram/liveWatcherTgLight.js
 
+import pLimit from "p-limit";
 import { MongoClient } from "mongodb";
 import { getPage } from "../utils/puppeteerPoolManager.js";
 import { scrapeTweets } from "../utils/scraper.js";
@@ -17,12 +18,14 @@ import {
   getLastSeenTweet,
   updateLastSeenTweet,
 } from "../telegram/watchStorage.js";
-import { bot } from "../telegram/telegramBot.js";
+import { bot } from "../telegram/commands.js";
 import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime.js";
 dayjs.extend(relativeTime);
 import dotenv from "dotenv";
 dotenv.config();
+
+const limit = pLimit(Number(process.env.LIVEWATCHER_CONCURRENCY || 4));
 
 const mongoClient = new MongoClient(process.env.MONGO_URI);
 await mongoClient.connect();
@@ -44,6 +47,33 @@ function escapeMarkdown(text) {
     .replace(/-/g, "\\-")
     .replace(/(?<!\\)\(/g, "\\(")
     .replace(/(?<!\\)\)/g, "\\)");
+}
+
+async function safeReload(page, currentUsernames) {
+  try {
+    await page.reload({ waitUntil: "domcontentloaded", timeout: 30000 });
+    logWithTimestamp(`[liveWatcherTgLight] 🔄 Page reloaded successfully.`);
+  } catch (err) {
+    logWithTimestamp(
+      `[liveWatcherTgLight] ❌ Reload error stack: ${err.stack}`,
+    );
+    logWithTimestamp(
+      `[liveWatcherTgLight] ⛔ page.isClosed = ${page?.isClosed?.()}`,
+    );
+    if (
+      err.message.includes("detached") ||
+      err.message.includes("Target closed")
+    ) {
+      logWithTimestamp(
+        `[liveWatcherTgLight] ⚠️ Page reload failed: frame detached or target closed. Triggering early exit.`,
+      );
+      throw new Error("Page no longer usable, trigger outer loop restart");
+    } else {
+      logWithTimestamp(
+        `[liveWatcherTgLight] ❌ Page reload error: ${err.message}`,
+      );
+    }
+  }
 }
 
 async function sendTweetToChat(tweet, chatId) {
@@ -109,190 +139,160 @@ async function saveTweetToMongo(tweet, seenSet) {
   }
 }
 
-export async function runLightWatcher() {
-  logWithTimestamp("🪶 Starting liveWatcherTgLight...");
-  const groups = await getGroupedWatchTargets();
+const GROUP_LOCK = new Set();
 
-  if (!groups.length) {
-    logWithTimestamp(
-      `[liveWatcherTgLight] ⚠️ No active watch groups at startup, sleeping...`,
-    );
-    await sleep(15000);
-    return;
-  }
+async function workerLoop(workerId) {
+  logWithTimestamp(`[liveWatcherTgLight] 🧵 Worker ${workerId} started`);
+  let lastGroupIndex = -1;
 
-  logWithTimestamp(
-    `[liveWatcherTgLight] 👀 Initial watch targets: ${groups.map((g) => g.join(", ")).join(" | ")}`,
-  );
-
-  for (const group of groups) {
-    const usernames = group || [];
-    if (!usernames.length) {
-      logWithTimestamp(`[liveWatcherTgLight] ⚠️ Empty group, skipping.`);
-      continue;
-    }
-
-    let chatMap = {};
-    for (const username of usernames) {
-      const watchers = await getWatchersOfUsername(username);
-      chatMap[username.toLowerCase()] = watchers;
-    }
-
-    const cookiesPath = await pickCookieFile();
-    const searchUrl = buildSearchUrl({
-      screen_name: usernames,
-      useLive: true,
-    });
-    logWithTimestamp(`[liveWatcherTgLight] 🌐 Search URL: ${searchUrl}`);
-
-    let pageInstance;
-    const seenSet = new Set();
-
+  while (true) {
     try {
-      pageInstance = await getPage({ cookiesPath });
-      const { page, release } = pageInstance;
-
-      if (!page.__interceptionSet) {
-        await page.setRequestInterception(true);
-        page.on("request", (req) => {
-          const blocked = ["image", "stylesheet", "font"];
-          if (blocked.includes(req.resourceType())) req.abort();
-          else req.continue();
-        });
-        page.__interceptionSet = true;
+      const groups = await getGroupedWatchTargets();
+      if (!groups.length) {
+        logWithTimestamp(`[Worker ${workerId}] ⚠️ No watch groups.`);
+        await sleep(3000);
+        continue;
       }
 
-      await gotoSafe(page, searchUrl, {
-        waitUntil: "domcontentloaded",
-        timeout: 30000,
-      });
+      const total = groups.length;
+      for (let i = 0; i < total; i++) {
+        lastGroupIndex = (lastGroupIndex + 1) % total;
+        const group = groups[lastGroupIndex];
+        const groupKey = group.join(",");
 
-      await sleep(3000);
-
-      await preparePageForScraping(page, usernames[0], "liveWatcherTgLight");
-
-      let counter = 0;
-
-      let currentUsernames = [...usernames];
-
-      while (counter * REFRESH_INTERVAL_MS < ROTATE_INTERVAL_MS) {
-        logWithTimestamp(
-          `[liveWatcherTgLight] 🔎 Current usernames: ${currentUsernames.join(", ")}`,
-        );
-
-        const latestGroups = await getGroupedWatchTargets();
-
-        if (!latestGroups.length) {
-          logWithTimestamp(
-            `[liveWatcherTgLight] ⚠️ No active watch targets, exiting watcher.`,
-          );
-          await release();
-          return;
-        }
-
-        logWithTimestamp(
-          `[liveWatcherTgLight] 📡 Fetched latest watch groups: ${latestGroups.map((g) => g.join(", ")).join(" | ")}`,
-        );
-
-        const latestUsernames = latestGroups.find(
-          (g) =>
-            Array.isArray(g) &&
-            g.length &&
-            g.every((u) => typeof u === "string"),
-        );
-
-        let searchUrlChanged = false;
-
-        if (
-          !latestUsernames ||
-          latestUsernames.length !== currentUsernames.length ||
-          latestUsernames.some((u, i) => u !== currentUsernames[i])
-        ) {
-          const newSearchUrl = buildSearchUrl({
-            screen_name: latestUsernames,
-            useLive: true,
-          });
-          logWithTimestamp(
-            `[liveWatcherTgLight] 🔄 Usernames changed: [${currentUsernames.join(", ")}] → [${latestUsernames.join(", ")}]`,
-          );
-          logWithTimestamp(
-            `[liveWatcherTgLight] 🌐 Navigating to new search URL: ${newSearchUrl}`,
-          );
-
-          currentUsernames = [...latestUsernames];
-          logWithTimestamp(
-            `[liveWatcherTgLight] 🔁 Group updated. Now watching: ${currentUsernames.join(", ")}`,
-          );
-
-          chatMap = {};
-          for (const username of currentUsernames) {
-            const watchers = await getWatchersOfUsername(username);
-            chatMap[username.toLowerCase()] = watchers;
+        if (!GROUP_LOCK.has(groupKey)) {
+          GROUP_LOCK.add(groupKey);
+          try {
+            logWithTimestamp(
+              `[Worker ${workerId}] 🎯 Watching group: ${groupKey}`,
+            );
+            await runLightWatcher(group, workerId);
+          } finally {
+            GROUP_LOCK.delete(groupKey);
           }
-
-          await gotoSafe(page, newSearchUrl, {
-            waitUntil: "domcontentloaded",
-            timeout: 30000,
-          });
-          searchUrlChanged = true;
-        } else {
-          logWithTimestamp(
-            `[liveWatcherTgLight] ✅ No change in watch list, keeping current URL.`,
-          );
-        }
-
-        try {
-          await preparePageForScraping(
-            page,
-            currentUsernames[0],
-            "liveWatcherTgLight",
-          );
-        } catch (checkErr) {
-          logWithTimestamp(
-            `[liveWatcherTgLight] ❌ CAPTCHA or access issue detected: ${checkErr.message}`,
-          );
           break;
         }
-
-        const tweets = await scrapeTweets(page);
-        logWithTimestamp(
-          `[liveWatcherTgLight] 🐦 Scraped ${tweets.length} tweets.`,
-        );
-
-        for (const tweet of tweets) {
-          const tweeterKey = tweet.tweeter.toLowerCase();
-          const chatIds = chatMap[tweeterKey] || [];
-          for (const chatId of chatIds) {
-            const lastSeen = await getLastSeenTweet(chatId, tweet.tweeter);
-            if (!lastSeen || tweet.tweetId > lastSeen) {
-              await sendTweetToChat(tweet, chatId);
-              await saveTweetToMongo(tweet, seenSet);
-            }
-          }
-        }
-
-        counter++;
-        logWithTimestamp(`[liveWatcherTgLight] 🔁 Refreshing page...`);
-        await sleep(REFRESH_INTERVAL_MS);
-        await page.reload({ waitUntil: "domcontentloaded", timeout: 30000 });
-        logWithTimestamp(`[liveWatcherTgLight] 🔄 Page reloaded successfully.`);
-
-        await sleep(3000);
       }
-
-      await release();
     } catch (err) {
-      logWithTimestamp(`[liveWatcherTgLight] ❌ Error: ${err.stack}`);
-      if (pageInstance?.release) await pageInstance.release();
+      logWithTimestamp(`[Worker ${workerId}] ❌ Error: ${err.stack}`);
     }
+
+    await sleep(1000);
   }
 }
 
 export async function startWatcherLoop() {
-  while (true) {
-    await runLightWatcher();
-    await sleep(10000);
+  const concurrency = Number(process.env.LIVEWATCHER_CONCURRENCY || 4);
+  const limit = pLimit(concurrency);
+
+  for (let i = 0; i < concurrency; i++) {
+    limit(() => workerLoop(i));
   }
 }
 
-await startWatcherLoop();
+export async function runLightWatcher(group, workerId = "X") {
+  const usernames = group || [];
+  const prefix = `[Worker ${workerId} | ${usernames.join(",")}]`;
+  if (!usernames.length) {
+    logWithTimestamp(`[liveWatcherTgLight] ⚠️ Empty group, skipping.`);
+    return;
+  }
+
+  logWithTimestamp(`🪶 [group ${usernames.join(", ")}] Starting watcher...`);
+
+  let chatMap = {};
+  for (const username of usernames) {
+    const watchers = await getWatchersOfUsername(username);
+    chatMap[username.toLowerCase()] = watchers;
+  }
+
+  const cookiesPath = await pickCookieFile();
+  const searchUrl = buildSearchUrl({
+    screen_name: usernames,
+    useLive: true,
+  });
+  logWithTimestamp(`[liveWatcherTgLight] 🌐 Search URL: ${searchUrl}`);
+
+  let pageInstance;
+  const seenSet = new Set();
+
+  try {
+    pageInstance = await getPage({ cookiesPath });
+    const { page, release } = pageInstance;
+
+    if (!page.__interceptionSet) {
+      await page.setRequestInterception(true);
+      page.on("request", (req) => {
+        const blocked = ["image", "stylesheet", "font"];
+        if (blocked.includes(req.resourceType())) req.abort();
+        else req.continue();
+      });
+      page.__interceptionSet = true;
+    }
+
+    await gotoSafe(page, searchUrl, {
+      waitUntil: "domcontentloaded",
+      timeout: 30000,
+    });
+
+    await sleep(3000);
+
+    await preparePageForScraping(page, usernames[0], "liveWatcherTgLight");
+
+    let counter = 0;
+
+    while (counter * REFRESH_INTERVAL_MS < ROTATE_INTERVAL_MS) {
+      logWithTimestamp(
+        `${prefix} 🔂 Loop iteration ${counter}, group: [${usernames.join(", ")}]`,
+      );
+
+      try {
+        await preparePageForScraping(page, usernames[0], "liveWatcherTgLight");
+      } catch (checkErr) {
+        logWithTimestamp(
+          `[liveWatcherTgLight] ❌ CAPTCHA or access issue detected: ${checkErr.message}`,
+        );
+        break;
+      }
+
+      const tweets = await scrapeTweets(page);
+      logWithTimestamp(`${prefix} 🐦 Scraped ${tweets.length} tweets.`);
+
+      for (const tweet of tweets) {
+        const tweeterKey = tweet.tweeter.toLowerCase();
+        const chatIds = chatMap[tweeterKey] || [];
+        for (const chatId of chatIds) {
+          const lastSeen = await getLastSeenTweet(chatId, tweet.tweeter);
+          if (!lastSeen || tweet.tweetId > lastSeen) {
+            await sendTweetToChat(tweet, chatId);
+            await saveTweetToMongo(tweet, seenSet);
+          }
+        }
+      }
+
+      if (counter % 2 === 0) {
+        const latestGroups = await getGroupedWatchTargets();
+        const activeKeys = new Set(latestGroups.map((g) => g.join(",")));
+        const currentKey = usernames.join(",");
+
+        if (!activeKeys.has(currentKey)) {
+          logWithTimestamp(
+            `${prefix} 🚫 Group [${currentKey}] no longer active, exiting.`,
+          );
+          break;
+        }
+      }
+
+      counter++;
+      logWithTimestamp(`${prefix} 🔁 Refreshing page...`);
+      await sleep(REFRESH_INTERVAL_MS);
+      await safeReload(page, usernames);
+      await sleep(5000);
+    }
+
+    await release();
+  } catch (err) {
+    logWithTimestamp(`[liveWatcherTgLight] ❌ Error: ${err.stack}`);
+    if (pageInstance?.release) await pageInstance.release();
+  }
+}
