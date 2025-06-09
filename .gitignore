@@ -7,7 +7,7 @@ yarn-error.log
 # Ignore environment files
 .env
 .env.api
-.enc.live
+.env.live
 .env.proxy
 
 # macOS
