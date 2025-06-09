@@ -6,6 +6,9 @@ yarn-error.log
 
 # Ignore environment files
 .env
+.env.api
+.enc.live
+.env.proxy
 
 # macOS
 .DS_Store

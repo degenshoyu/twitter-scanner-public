@@ -6,7 +6,7 @@ export async function getUserInfoByUsername(page, screen_name, job_id = null) {
   try {
     const url = `https://x.com/${screen_name}`;
     logWithTimestamp(`👤 Opening user profile: ${url}`, job_id);
-    await page.goto(url, { waitUntil: "networkidle2", timeout: 35000 });
+    await page.goto(url, { waitUntil: "networkidle2", timeout: 60000 });
 
     const result = await page.evaluate(() => {
       const script = document.querySelector(

@@ -4,6 +4,9 @@ import fs from "fs/promises";
 import { pickCookieFile } from "./cookieManager.js";
 import { logWithTimestamp } from "./utils.js";
 import { getPage } from "./puppeteerPoolManager.js";
+import dotenv from "dotenv";
+
+dotenv.config();
 
 puppeteer.use(StealthPlugin());
 

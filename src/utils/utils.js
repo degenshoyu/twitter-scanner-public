@@ -1,13 +1,28 @@
 import { logToMongo } from "./logger.js";
 import path from "path";
 
-export function logWithTimestamp(message, job_id = null, module = "core") {
+export function logWithTimestamp(message, job_id = null, module = null) {
   const timestamp = new Date().toISOString();
-  const jobInfo = job_id ? `[${job_id}] ` : "";
-  const fullMessage = `${jobInfo}[${module}] ${message}`;
+
+  let prefix = "";
+  if (typeof job_id === "string") {
+    prefix = `[${job_id}]`;
+  } else if (job_id && typeof job_id === "object" && job_id.job_id) {
+    prefix = `[${job_id.job_id}]`;
+  } else if (module) {
+    prefix = `[${module}]`;
+  } else {
+    prefix = `[core]`;
+  }
+
+  const fullMessage = `${prefix} ${message}`;
   console.log(`[${timestamp}]${fullMessage}`);
 
-  logToMongo({ job_id, message: fullMessage, module }).catch(() => {});
+  logToMongo({
+    job_id: typeof job_id === "string" ? job_id : null,
+    message: fullMessage,
+    module: module || "core",
+  }).catch(() => {});
 }
 
 export function logWithJobs(

@@ -33,4 +33,5 @@ COPY . .
 RUN echo "📂 Final project structure:" && tree /app
 
 # Set container start command
+RUN chmod +x run.sh
 CMD ["bash", "run.sh"]

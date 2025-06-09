@@ -6,6 +6,7 @@ import puppeteer from "puppeteer-extra";
 import { searchTwitter } from "./scanner/searchTweets.js";
 import { fetchTweetById } from "./scanner/fetchTweetById.js";
 import { getUserInfoByUsername } from "./scanner/getUser.js";
+import { fetchUserTimelineWithPage } from "./scanner/fetchUserTimeline.js";
 import { createOrReuseJob } from "./utils/jobUtils.js";
 import {
   scanRetweetersForJob,
@@ -164,6 +165,64 @@ app.get("/job/:jobId", async (req, res) => {
         timestamp: historyEntry?.scanned_at || null,
       };
     });
+
+    if (job.type === "user_timeline" && job.status === "completed") {
+      const tweetIds = (job.timeline_result?.tweets || []).map(
+        (t) => t.tweetId,
+      );
+      const tweets = tweetIds.length
+        ? await tweetsCollection.find({ tweetId: { $in: tweetIds } }).toArray()
+        : [];
+
+      return res.json({
+        job_id: job.job_id,
+        status: job.status,
+        screen_name: job.screen_name,
+        tweets_count: tweetIds.length,
+        tweets: tweets.map((t, idx) => {
+          const scan =
+            (t.history || []).find((h) => h.job_id === job.job_id) || {};
+          return {
+            _id: t._id,
+            tweetId: t.tweetId,
+            tweeter: t.tweeter,
+            textContent: t.textContent,
+            datetime: t.datetime,
+            statusLink: t.statusLink,
+            initial_scanned_at: t.initial_scanned_at,
+            last_scanned_at: t.last_scanned_at,
+            tweetNumber: scan.tweetNumber || idx + 1,
+            views: scan.views,
+            likes: scan.likes,
+            replies: scan.replies,
+            retweets: scan.retweets,
+            retweeters: t.retweeters || [],
+            history: t.history || [],
+            retweeters_history: t.retweeters_history || [],
+          };
+        }),
+      });
+    }
+
+    if (job.type === "user_timeline") {
+      if (job.status === "processing") {
+        return res.json({
+          job_id: job.job_id,
+          status: job.status,
+          screen_name: job.screen_name,
+          message: "Timeline scan in progress...",
+        });
+      }
+
+      return res.json({
+        job_id: job.job_id,
+        status: job.status,
+        screen_name: job.screen_name,
+        ...(job.error && { error: job.error }),
+        tweets_count: job.tweets_count || 0,
+        result: job.timeline_result || {},
+      });
+    }
 
     const baseResponse = {
       job_id: job.job_id,
@@ -551,6 +610,116 @@ app.get("/logs", async (req, res) => {
   }
 });
 
+app.post("/user/timeline", async (req, res) => {
+  const { screen_name } = req.body;
+
+  if (!screen_name || typeof screen_name !== "string") {
+    return res.status(400).json({ error: "Missing screen_name" });
+  }
+
+  const job_id = `timeline_${Date.now()}_${uuidv4()}`;
+  logWithTimestamp(`[${job_id}] 📩 Timeline scan requested: @${screen_name}`);
+
+  await jobsCollection.insertOne({
+    job_id,
+    type: "user_timeline",
+    screen_name,
+    status: "processing",
+    created_at: new Date(),
+  });
+
+  setImmediate(async () => {
+    try {
+      await usePageWithQueue(job_id, async (page) => {
+        const { tweets, scanned_at, error } = await fetchUserTimelineWithPage(
+          page,
+          screen_name,
+          job_id,
+        );
+
+        if (error || !tweets || tweets.length === 0) {
+          throw new Error(error || "No tweets extracted.");
+        }
+
+        await tweetsCollection.bulkWrite(
+          tweets.map((t) => ({
+            updateOne: {
+              filter: { tweetId: t.tweetId },
+              update: {
+                $set: {
+                  ...t,
+                  last_scanned_at: new Date(),
+                },
+                $setOnInsert: {
+                  initial_scanned_at: new Date(),
+                },
+                $push: {
+                  history: {
+                    scanned_at: new Date(),
+                    job_id,
+                    views: t.views,
+                    likes: t.likes,
+                    replies: t.replies,
+                    retweets: t.retweets,
+                  },
+                },
+              },
+              upsert: true,
+            },
+          })),
+        );
+
+        await jobsCollection.updateOne(
+          { job_id },
+          {
+            $set: {
+              status: "completed",
+              completed_at: new Date(),
+              tweets_count: tweets.length,
+              timeline_result: {
+                tweets: tweets.map((t) => ({ tweetId: t.tweetId })),
+                scanned_at,
+              },
+              matched_tweets: tweets.map((t) => t.tweetId),
+            },
+          },
+        );
+
+        logWithJobs(
+          `✅ Timeline fetch complete with ${tweets.length} tweets`,
+          job_id,
+          null,
+          "timeline",
+        );
+      });
+    } catch (err) {
+      await jobsCollection.updateOne(
+        { job_id },
+        {
+          $set: {
+            status: "failed",
+            error: err.message,
+            failed_at: new Date(),
+          },
+        },
+      );
+
+      logWithJobs(
+        `❌ Timeline fetch failed: ${err.message}`,
+        job_id,
+        null,
+        "timeline",
+      );
+    }
+  });
+
+  res.json({
+    success: true,
+    job_id,
+    message: "User timeline scan started in background",
+  });
+});
+
 app.post("/user/by-username", async (req, res) => {
   const { screen_name } = req.body;
   if (!screen_name || typeof screen_name !== "string") {
@@ -677,5 +846,10 @@ app.listen(port, async () => {
     await browser.close();
   } catch (err) {
     console.error("❌ Failed to detect proxy IP:", err.message);
+  }
+  if (process.env.ENABLE_LIVE_WATCHER === "true") {
+    import("./telegram/liveWatcherTgLight.js").then((mod) => {
+      mod.runLightWatcher();
+    });
   }
 });
