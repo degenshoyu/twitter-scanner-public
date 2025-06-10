@@ -74,7 +74,14 @@ app.use((req, res, next) => {
       .json({ error: "Missing or invalid Authorization header." });
   }
   const token = authHeader.split(" ")[1];
-  if (token !== process.env.API_SECRET_TOKEN) {
+  const validTokens = (
+    process.env.API_SECRET_TOKENS ||
+    process.env.API_SECRET_TOKEN ||
+    ""
+  )
+    .split(",")
+    .map((t) => t.trim());
+  if (!validTokens.includes(token)) {
     return res.status(403).json({ error: "Invalid API token." });
   }
   next();
