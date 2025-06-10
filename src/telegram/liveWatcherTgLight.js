@@ -144,13 +144,19 @@ const GROUP_LOCK = new Set();
 async function workerLoop(workerId) {
   logWithTimestamp(`[liveWatcherTgLight] 🧵 Worker ${workerId} started`);
   let lastGroupIndex = -1;
+  let lastNoGroupLog = 0;
 
   while (true) {
     try {
       const groups = await getGroupedWatchTargets();
+
       if (!groups.length) {
-        logWithTimestamp(`[Worker ${workerId}] ⚠️ No watch groups.`);
-        await sleep(3000);
+        const now = Date.now();
+        if (now - lastNoGroupLog > 60000) {
+          logWithTimestamp(`[Worker ${workerId}] ⚠️ No watch groups.`);
+          lastNoGroupLog = now;
+        }
+        await sleep(30000);
         continue;
       }
 
