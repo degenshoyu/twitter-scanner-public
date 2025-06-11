@@ -16,6 +16,8 @@ services:
   scanner-live:
     container_name: scanner-live
     image: tw-scanner
+    ports:
+      - "3002:3000"
     env_file:
       - .env.live
       - .env.proxy
