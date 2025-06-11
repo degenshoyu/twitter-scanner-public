@@ -103,7 +103,7 @@ app.post("/search", async (req, res) => {
   });
 
   if (reused) {
-    return res.json({
+  /*  return res.json({
       success: true,
       job_id,
       reused: true,
@@ -111,7 +111,8 @@ app.post("/search", async (req, res) => {
         new Date(job_doc.created_at).getTime() + 60 * 60 * 1000,
       ).toISOString(),
       message: "Reused recent job. Wait at least 1 hour for new data.",
-    });
+    }); */
+  console.log(`[search] Ignored reuse for job_id ${job_id}, forcing fresh run.`);
   }
 
   res.json({ success: true, job_id, reused: false });
