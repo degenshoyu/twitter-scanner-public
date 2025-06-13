@@ -136,7 +136,7 @@ export async function searchTwitter(
 
       try {
         tweets = await usePageWithQueue(jobId, async (page) => {
-          return await searchTwitterCore({ ...options, page, jobId });
+          return await searchTwitterCore({ ...options, page, jobId, jobsCollection });
         });
       } finally {
       }
@@ -254,6 +254,7 @@ async function searchTwitterCore({
   end_date,
   page,
   jobId,
+  jobsCollection,
 }) {
   const options = { screen_name, keyword, start_date, end_date };
 
@@ -578,6 +579,24 @@ async function searchTwitterCore({
         jobId,
         "search",
       );
+
+      if (jobsCollection && jobId) {
+        await jobsCollection.updateOne(
+          { job_id: jobId },
+          {
+            $set: {
+              tweets_count: tweets.length,
+              last_updated_at: new Date(),
+            },
+          },
+        );
+        logWithJobs(
+          `📊 Updated tweets_count = ${tweets.length}`,
+          null,
+          jobId,
+          "search",
+        );
+      }
 
       let currentArticleCount = 0;
       try {

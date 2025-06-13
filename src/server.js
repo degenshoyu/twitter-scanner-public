@@ -357,6 +357,7 @@ app.get("/job/:jobId", async (req, res) => {
     response.keyword = job.params?.keyword || null;
     response.start_date = job.params?.start_date || null;
     response.end_date = job.params?.end_date || null;
+    response.tweets_count = job.tweets_count || 0;
   }
 
   res.json(response);
