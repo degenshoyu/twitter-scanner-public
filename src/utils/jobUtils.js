@@ -9,6 +9,19 @@ export async function getDb() {
   return db;
 }
 
+export async function createNewJob({ type, params, jobsCollection }) {
+  const job_id = `${type}_${Date.now()}_${uuidv4()}`;
+  const job_doc = {
+    job_id,
+    type,
+    status: "queued",
+    params,
+    created_at: new Date(),
+  };
+  await jobsCollection.insertOne(job_doc);
+  return { job_id, job_doc };
+}
+
 export async function createOrReuseJob({ type, params, jobsCollection }) {
   const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000);
 

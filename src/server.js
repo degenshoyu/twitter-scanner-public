@@ -3,11 +3,13 @@ import express from "express";
 import cors from "cors";
 import bodyParser from "body-parser";
 import puppeteer from "puppeteer-extra";
+import { setImmediate } from "timers";
 import { searchTwitter } from "./scanner/searchTweets.js";
 import { fetchTweetById } from "./scanner/fetchTweetById.js";
 import { getUserInfoByUsername } from "./scanner/getUser.js";
 import { fetchUserTimelineWithPage } from "./scanner/fetchUserTimeline.js";
-import { createOrReuseJob } from "./utils/jobUtils.js";
+import { searchEarlyTweets } from "./scanner/searchEarlyTweets.js";
+import { createNewJob } from "./utils/jobUtils.js";
 import {
   scanRetweetersForJob,
   tweetRetweeters,
@@ -96,26 +98,13 @@ app.post("/search", async (req, res) => {
         "At least one of screen_name, keyword, start_date, or end_date is required",
     });
   }
-  const { job_id, reused, job_doc } = await createOrReuseJob({
+  const { job_id } = await createNewJob({
     type: "search",
     params: req.body,
     jobsCollection,
   });
 
-  if (reused) {
-  /*  return res.json({
-      success: true,
-      job_id,
-      reused: true,
-      next_possible_request: new Date(
-        new Date(job_doc.created_at).getTime() + 60 * 60 * 1000,
-      ).toISOString(),
-      message: "Reused recent job. Wait at least 1 hour for new data.",
-    }); */
-  console.log(`[search] Ignored reuse for job_id ${job_id}, forcing fresh run.`);
-  }
-
-  res.json({ success: true, job_id, reused: false });
+  res.json({ success: true, job_id });
 
   (async () => {
     try {
@@ -144,6 +133,113 @@ app.post("/search", async (req, res) => {
         { job_id },
         { $set: { status: "failed", error: err.message } },
       );
+    }
+  })();
+});
+
+app.post("/search/early", async (req, res) => {
+  const { screen_name, keyword, start_date, end_date } = req.body;
+
+  if (!screen_name && !keyword && !start_date && !end_date) {
+    return res.status(400).json({
+      error:
+        "At least one of screen_name, keyword, start_date, or end_date is required",
+    });
+  }
+
+  const { job_id } = await createNewJob({
+    type: "search_early",
+    params: req.body,
+    jobsCollection,
+  });
+
+  res.json({ success: true, job_id });
+
+  setTimeout(async () => {
+    try {
+      await jobsCollection.updateOne(
+        { job_id },
+        { $set: { status: "processing" } },
+      );
+
+      const lastFiveTweets = await globalLimiter(() =>
+        searchEarlyTweets(
+          { screen_name, keyword, start_date, end_date },
+          job_id,
+          jobsCollection
+        ),
+      );
+
+      const now = new Date();
+      const tweetIds = [];
+
+      for (const tweet of lastFiveTweets) {
+        const {
+          tweetId,
+          tweeter,
+          textContent,
+          datetime,
+          statusLink,
+          views,
+          likes,
+          replies,
+          retweets,
+        } = tweet;
+
+        await tweetsCollection.updateOne(
+          { tweetId },
+          {
+            $setOnInsert: {
+              tweetId,
+              tweeter,
+              textContent,
+              datetime,
+              statusLink,
+              initial_scanned_at: now,
+            },
+            $set: {
+              last_scanned_at: now,
+            },
+            $push: {
+              history: {
+                scanned_at: now,
+                job_id,
+                views,
+                likes,
+                replies,
+                retweets,
+              },
+            },
+          },
+          { upsert: true },
+        );
+
+        tweetIds.push(tweetId);
+      }
+
+      await jobsCollection.updateOne(
+        { job_id },
+        {
+          $set: {
+            status: "completed",
+            tweets_count: tweetIds.length,
+            matched_tweets: tweetIds,
+            completed_at: new Date(),
+          },
+        },
+      );
+    } catch (err) {
+      await jobsCollection.updateOne(
+        { job_id },
+        {
+          $set: {
+            status: "failed",
+            error: err.message,
+            failed_at: new Date(),
+          },
+        },
+      );
+      console.error(`❌ search/early failed: ${err.message}`);
     }
   })();
 });
