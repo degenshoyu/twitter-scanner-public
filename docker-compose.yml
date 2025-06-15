@@ -4,6 +4,11 @@ services:
   scanner-api:
     container_name: scanner-api
     image: tw-scanner
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
     ports:
       - "3000:3000"
     env_file:
@@ -16,6 +21,11 @@ services:
   scanner-live:
     container_name: scanner-live
     image: tw-scanner
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
     ports:
       - "3002:3000"
     env_file:
@@ -26,4 +36,3 @@ services:
     volumes:
       - .:/app
     restart: unless-stopped
-
