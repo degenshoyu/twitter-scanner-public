@@ -1,6 +1,7 @@
 import { usePage, usePageWithQueue } from "../utils/puppeteerPoolManager.js";
 import { isTransientPuppeteerError } from "../utils/puppeteerErrorUtils.js";
 import { scrapeTweets } from "../utils/scraper.js";
+import { calculateShillerScore } from "../utils/scoreUtils.js";
 import { promises as fs } from "fs";
 import path from "path";
 import {
@@ -220,7 +221,7 @@ export async function searchTwitter(
         const tweetsWithScore = tweets
           .map((t) => ({
             ...t,
-            _score: (t.views || 0) + (t.likes || 0) * 1000,
+            _score: calculateShillerScore(t),
           }))
           .sort((a, b) => b._score - a._score);
 
