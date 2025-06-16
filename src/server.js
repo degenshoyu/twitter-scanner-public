@@ -90,7 +90,7 @@ app.use((req, res, next) => {
 });
 
 app.post("/search", async (req, res) => {
-  const { screen_name, keyword, start_date, end_date } = req.body;
+  const { screen_name, keyword, start_date, end_date, mode } = req.body;
 
   if (!screen_name && !keyword && !start_date && !end_date) {
     return res.status(400).json({
@@ -114,7 +114,7 @@ app.post("/search", async (req, res) => {
       );
       const { tweets, tweetIds } = await globalLimiter(() =>
         searchTwitter(
-          { screen_name, keyword, start_date, end_date },
+          { screen_name, keyword, start_date, end_date, mode },
           tweetsCollection,
           jobsCollection,
           job_id,
@@ -166,7 +166,7 @@ app.post("/search/early", async (req, res) => {
         searchEarlyTweets(
           { screen_name, keyword, start_date, end_date },
           job_id,
-          jobsCollection
+          jobsCollection,
         ),
       );
 
@@ -412,6 +412,8 @@ app.get("/job/:jobId", async (req, res) => {
     tweets: [],
     ...(job.error && { error: job.error }),
   };
+
+  response.scored_tweets = job.scored_tweets || [];
 
   if (job.type === "tweet_by_id") {
     response.tweet_id = job.tweet_id;

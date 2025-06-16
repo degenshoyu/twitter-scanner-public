@@ -120,6 +120,7 @@ export async function searchTwitter(
   jobsCollection = null,
   jobId = null,
 ) {
+  const mode = options.mode || null;
   const maxRetries = 3;
   let attempt = 0;
   let tweetIds = [];
@@ -136,7 +137,12 @@ export async function searchTwitter(
 
       try {
         tweets = await usePageWithQueue(jobId, async (page) => {
-          return await searchTwitterCore({ ...options, page, jobId, jobsCollection });
+          return await searchTwitterCore({
+            ...options,
+            page,
+            jobId,
+            jobsCollection,
+          });
         });
       } finally {
       }
@@ -205,6 +211,25 @@ export async function searchTwitter(
             $set: {
               last_updated_at: new Date(),
               tweets_count: tweetIds.length,
+            },
+          },
+        );
+      }
+
+      if (mode === "shiller" && jobsCollection && jobId && tweets.length > 0) {
+        const tweetsWithScore = tweets
+          .map((t) => ({
+            ...t,
+            _score: (t.views || 0) + (t.likes || 0) * 1000,
+          }))
+          .sort((a, b) => b._score - a._score);
+
+        await jobsCollection.updateOne(
+          { job_id: jobId },
+          {
+            $set: {
+              scored_tweets: tweetsWithScore,
+              last_updated_at: new Date(),
             },
           },
         );
