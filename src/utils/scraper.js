@@ -54,6 +54,7 @@ export async function scrapeTweets(page) {
         const retweets = parseCount(findDeepestSpanText(retweetsButton));
         const likes = parseCount(findDeepestSpanText(likesButton));
         const views = parseCount(findDeepestSpanText(viewsLink));
+        const isVerified = !!el.querySelector('[data-testid="icon-verified"]');
 
         return {
           statusLink: `https://x.com${href}`,
@@ -65,6 +66,7 @@ export async function scrapeTweets(page) {
           retweets,
           likes,
           views,
+          isVerified,
           tweetNumber: index + 1,
           retweeter: null,
         };

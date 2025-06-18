@@ -170,6 +170,7 @@ export async function searchTwitter(
             likes,
             replies,
             retweets,
+            isVerified,
           } = tweet;
 
           const updateResult = await tweetsCollection.updateOne(
@@ -185,6 +186,7 @@ export async function searchTwitter(
               },
               $set: {
                 last_scanned_at: now,
+                isVerified,
               },
               $push: {
                 history: {

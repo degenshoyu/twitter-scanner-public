@@ -184,6 +184,7 @@ app.post("/search/early", async (req, res) => {
           likes,
           replies,
           retweets,
+          isVerified,
         } = tweet;
 
         await tweetsCollection.updateOne(
@@ -199,6 +200,7 @@ app.post("/search/early", async (req, res) => {
             },
             $set: {
               last_scanned_at: now,
+              isVerified,
             },
             $push: {
               history: {
@@ -293,6 +295,7 @@ app.get("/job/:jobId", async (req, res) => {
             textContent: t.textContent,
             datetime: t.datetime,
             statusLink: t.statusLink,
+            isVerified: t.isVerified,
             initial_scanned_at: t.initial_scanned_at,
             last_scanned_at: t.last_scanned_at,
             tweetNumber: scan.tweetNumber || idx + 1,
@@ -434,6 +437,7 @@ app.get("/job/:jobId", async (req, res) => {
         textContent: t.textContent,
         datetime: t.datetime,
         statusLink: t.statusLink,
+        isVerified: t.isVerified,
         initial_scanned_at: t.initial_scanned_at,
         last_scanned_at: t.last_scanned_at,
         tweetNumber: scan.tweetNumber || idx + 1,
@@ -756,6 +760,7 @@ app.post("/user/timeline", async (req, res) => {
                 $set: {
                   ...t,
                   last_scanned_at: new Date(),
+                  isVerified: t.isVerified,
                 },
                 $setOnInsert: {
                   initial_scanned_at: new Date(),

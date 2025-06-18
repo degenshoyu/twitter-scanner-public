@@ -45,6 +45,7 @@ async function extractTweetData(page) {
     let timestamp = null;
     let stats = {};
     let methodUsed = null;
+    let isVerified = !!document.querySelector('[data-testid="icon-verified"]');
 
     const mainBlock = tweetTextBlocks.find((div) =>
       div.className.includes("r-1inkyih"),
@@ -131,6 +132,7 @@ async function extractTweetData(page) {
       author_screen_name,
       timestamp,
       stats,
+      isVerified,
       methodUsed,
       debug,
     };
@@ -223,6 +225,7 @@ export async function fetchTweetById(
       tweeter: result.author_screen_name,
       text: result.text,
       datetime: result.timestamp,
+      isVerified: result.isVerified,
       statusLink: `https://x.com/${result.author_screen_name}/status/${tweet_id}`,
       history: [
         {
