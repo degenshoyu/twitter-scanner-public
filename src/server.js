@@ -249,6 +249,7 @@ app.post("/search/early", async (req, res) => {
 app.get("/job/:jobId", async (req, res) => {
   const { jobId } = req.params;
   const job = await jobsCollection.findOne({ job_id: jobId });
+  const includeHistory = req.query.include_history === "true";
 
   if (!job) {
     return res.status(404).json({ error: "Job not found" });
@@ -304,8 +305,10 @@ app.get("/job/:jobId", async (req, res) => {
             replies: scan.replies,
             retweets: scan.retweets,
             retweeters: t.retweeters || [],
-            history: t.history || [],
-            retweeters_history: t.retweeters_history || [],
+            ...(includeHistory && { history: t.history || [] }),
+            ...(includeHistory && {
+              retweeters_history: t.retweeters_history || [],
+            }),
           };
         }),
       });
@@ -446,8 +449,10 @@ app.get("/job/:jobId", async (req, res) => {
         replies: scan.replies,
         retweets: scan.retweets,
         retweeters: t.retweeters || [],
-        history: t.history || [],
-        retweeters_history: t.retweeters_history || [],
+        ...(includeHistory && { history: t.history || [] }),
+        ...(includeHistory && {
+          retweeters_history: t.retweeters_history || [],
+        }),
       };
     });
   } else if (job.status === "failed") {
