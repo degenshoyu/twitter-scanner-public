@@ -10,7 +10,7 @@ import {
 } from "../utils/utils.js";
 import { pickCookieFile } from "../utils/cookieManager.js";
 
-async function scrollToBottom(page, jobId, jobsCollection) {
+async function scrollToBottomThenUp(page, jobId, jobsCollection) {
   let seenIds = new Set();
   let allTweets = [];
   let noNewCounter = 0;
@@ -50,15 +50,9 @@ async function scrollToBottom(page, jobId, jobsCollection) {
 
     if (atBottom && trulyNew.length === 0) {
       noNewCounter++;
-      logWithJobs(
-        `⏳ Bottom hit + no new tweets, counter ${noNewCounter}/${maxNoNewCycles}`,
-        null,
-        jobId,
-        "early",
-      );
       if (noNewCounter >= maxNoNewCycles) {
         logWithJobs(
-          `✅ Confirmed multiple times → stop scrolling.`,
+          `✅ Reached bottom with no new tweets`,
           null,
           jobId,
           "early",
@@ -67,6 +61,46 @@ async function scrollToBottom(page, jobId, jobsCollection) {
       }
     } else {
       noNewCounter = 0;
+    }
+  }
+
+  if (seenIds.size < 20) {
+    logWithJobs(
+      `⏫ Not enough (${seenIds.size}), start scrolling up to get more`,
+      null,
+      jobId,
+      "early",
+    );
+
+    let upTries = 0;
+    const maxUpTries = 5;
+
+    while (seenIds.size < 20 && upTries < maxUpTries) {
+      await page.evaluate(() => window.scrollBy(0, -window.innerHeight * 0.5));
+      await sleep(1200 + Math.random() * 400);
+
+      const upTweets = await scrapeTweets(page);
+      const trulyNew = upTweets.filter((t) => !seenIds.has(t.tweetId));
+      trulyNew.forEach((t) => seenIds.add(t.tweetId));
+      allTweets = [...allTweets, ...trulyNew];
+
+      logWithJobs(
+        `🔼 ScrollUp #${upTries + 1}: got ${trulyNew.length} more, total ${seenIds.size}`,
+        null,
+        jobId,
+        "early",
+      );
+      if (seenIds.size >= 20) {
+        logWithJobs(
+          `✅ Got enough tweets (${seenIds.size}) during up scroll, stop early.`,
+          null,
+          jobId,
+          "early",
+        );
+        break;
+      }
+
+      upTries++;
     }
   }
 
@@ -93,18 +127,17 @@ export async function searchEarlyTweets(options, jobId = null, jobsCollection) {
       throw new Error("Blocked or CAPTCHA triggered.");
     }
 
-    await scrollToBottom(page, jobId, jobsCollection);
+    const allTweets = await scrollToBottomThenUp(page, jobId, jobsCollection);
 
-    const allTweets = await scrapeTweets(page);
-    const lastFive = allTweets.slice(-5);
+    const lastTwenty = allTweets.slice(-20);
 
     logWithJobs(
-      `✅ Total scraped: ${allTweets.length}, returning last 5`,
+      `✅ Total scraped: ${allTweets.length}, returning last 20`,
       null,
       jobId,
       "early",
     );
 
-    return lastFive;
+    return lastTwenty;
   });
 }
