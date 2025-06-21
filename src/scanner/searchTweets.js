@@ -278,13 +278,14 @@ export async function searchTwitter(
 async function searchTwitterCore({
   screen_name,
   keyword,
+  exclude_name,
   start_date,
   end_date,
   page,
   jobId,
   jobsCollection,
 }) {
-  const options = { screen_name, keyword, start_date, end_date };
+  const options = { screen_name, keyword, exclude_name, start_date, end_date };
 
   try {
     if (page.isClosed()) {
@@ -319,6 +320,7 @@ async function searchTwitterCore({
       `🔍 Searching (live): ${searchUrlLive} | Params: ${JSON.stringify({
         screen_name,
         keyword,
+        exclude_name,
         start_date,
         end_date,
       })}`,

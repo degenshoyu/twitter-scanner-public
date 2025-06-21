@@ -27,6 +27,7 @@ import { v4 as uuidv4 } from "uuid";
 import { logWithTimestamp, logWithJobs } from "./utils/utils.js";
 import { MongoClient } from "mongodb";
 import pLimit from "p-limit";
+import blacklist from "./config/blacklist.json" assert { type: "json" };
 
 dotenv.config();
 
@@ -92,6 +93,8 @@ app.use((req, res, next) => {
 app.post("/search", async (req, res) => {
   const { screen_name, keyword, start_date, end_date, mode } = req.body;
 
+  const exclude_name = [...(req.body.exclude_name || []), ...blacklist];
+
   if (!screen_name && !keyword && !start_date && !end_date) {
     return res.status(400).json({
       error:
@@ -100,7 +103,7 @@ app.post("/search", async (req, res) => {
   }
   const { job_id } = await createNewJob({
     type: "search",
-    params: req.body,
+    params: { ...req.body, exclude_name },
     jobsCollection,
   });
 
@@ -114,7 +117,7 @@ app.post("/search", async (req, res) => {
       );
       const { tweets, tweetIds } = await globalLimiter(() =>
         searchTwitter(
-          { screen_name, keyword, start_date, end_date, mode },
+          { screen_name, keyword, start_date, end_date, mode, exclude_name },
           tweetsCollection,
           jobsCollection,
           job_id,
@@ -140,6 +143,8 @@ app.post("/search", async (req, res) => {
 app.post("/search/early", async (req, res) => {
   const { screen_name, keyword, start_date, end_date } = req.body;
 
+  const exclude_name = [...(req.body.exclude_name || []), ...blacklist];
+
   if (!screen_name && !keyword && !start_date && !end_date) {
     return res.status(400).json({
       error:
@@ -164,7 +169,7 @@ app.post("/search/early", async (req, res) => {
 
       const lastFiveTweets = await globalLimiter(() =>
         searchEarlyTweets(
-          { screen_name, keyword, start_date, end_date },
+          { screen_name, keyword, start_date, end_date, exclude_name },
           job_id,
           jobsCollection,
         ),

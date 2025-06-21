@@ -62,6 +62,7 @@ export function sleep(ms) {
 export function buildSearchUrl({
   screen_name,
   keyword,
+  exclude_name = [],
   start_date,
   end_date,
   useLive = true,
@@ -80,6 +81,13 @@ export function buildSearchUrl({
       ? `(${screen_name.map((u) => `from:${u}`).join(" OR ")})`
       : `from:${screen_name}`;
     qParts.push(screenQuery);
+  }
+
+  if (exclude_name && exclude_name.length > 0) {
+    const excludeQuery = Array.isArray(exclude_name)
+      ? `(${exclude_name.map((u) => `-from:${u}`).join(" AND ")})`
+      : `-from:${exclude_name}`;
+    qParts.push(excludeQuery);
   }
 
   if (start_date) qParts.push(`since:${start_date}`);
