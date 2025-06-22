@@ -191,7 +191,7 @@ app.post("/search/early", jwtLimiter, async (req, res) => {
 
   res.json({ success: true, job_id });
 
-  setTimeout(async () => {
+  global.setTimeout(async () => {
     try {
       await jobsCollection.updateOne(
         { job_id },
@@ -974,15 +974,6 @@ app.post("/api/request-key", jwtLimiter, async (req, res) => {
   let user = await apiUsersCollection.findOne({ wallet: walletAddress });
 
   if (user) {
-    const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000);
-    if (user.created_at && user.created_at > oneHourAgo) {
-      return res.status(429).json({
-        success: false,
-        error:
-          "You have requested an API key recently. Please wait before requesting again.",
-      });
-    }
-
     const token = jwt.sign(
       { id: user.user_id, wallet: user.wallet, plan: user.plan },
       process.env.JWT_SECRET,
