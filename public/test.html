@@ -1,25 +1,27 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8" />
   <title>Twitter Scanner API Tester</title>
   <style>
     body {
       font-family: Arial, sans-serif;
-      background-color: #f5f7fa;
+      background-color: #121212;
+      color: #ddd;
       padding: 20px;
     }
 
-    h2 {
-      color: #333;
+    h2, h3 {
+      color: #fff;
     }
 
     .section {
-      background: #fff;
+      background: #1e1e1e;
       border-radius: 8px;
       padding: 20px;
       margin-bottom: 20px;
-      box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+      box-shadow: 0 2px 10px rgba(0,0,0,0.5);
     }
 
     label {
@@ -34,7 +36,9 @@
       margin-top: 4px;
       box-sizing: border-box;
       border-radius: 4px;
-      border: 1px solid #ccc;
+      border: 1px solid #555;
+      background: #222;
+      color: #ddd;
     }
 
     button {
@@ -42,29 +46,80 @@
       padding: 10px 15px;
       border: none;
       border-radius: 5px;
-      background-color: #0077cc;
-      color: white;
+      background: #0077cc;
+      color: #fff;
       cursor: pointer;
     }
 
     button:hover {
-      background-color: #005fa3;
+      background: #005fa3;
     }
 
-    pre {
-      background: #1e1e1e;
-      color: #c0c0c0;
-      padding: 15px;
+    pre, code {
+      background: #000;
+      color: #0f0;
+      padding: 10px;
       border-radius: 6px;
-      max-height: 400px;
-      overflow-y: auto;
-      font-family: monospace;
+      display: block;
+      white-space: pre-wrap;
     }
   </style>
 </head>
-<body>
 
+<body>
   <h2>🧪 Twitter Scanner API Tester</h2>
+
+<div class="section">
+  <details style="cursor: pointer;">
+    <summary style="font-size: 18px; font-weight: bold; color: #fff;">
+      📘 How to use Search API (Click to expand)
+    </summary>
+    <div style="margin-top: 15px; font-size: 14px; line-height: 1.6; color: #ccc;">
+      🔑 <b>Endpoint:</b> <code>POST /search</code><br/><br/>
+      ✅ <b>JSON Body:</b><br/>
+      - <code>screen_name</code> (optional): Twitter username.<br/>
+      - <code>keyword</code> (optional): array of strings.<br/>
+      - <code>start_date</code> (required): YYYY-MM-DD.<br/>
+      - <code>end_date</code> (required): YYYY-MM-DD.<br/>
+      ⚠️ Must have at least one of <code>screen_name</code> or <code>keyword</code>.<br/>
+      ⚠️ Date range must not exceed <b>10 days</b>.<br/><br/>
+
+      ✅ <b>Example JSON:</b>
+      <code>{
+  "screen_name": "ctScreener",
+  "keyword": ["$ctS"],
+  "start_date": "2025-06-16",
+  "end_date": "2025-06-23"
+}</code><br/><br/>
+
+      ✅ <b>Example cURL:</b><br/>
+      <code>
+curl -X POST https://api.ctscreener.xyz/search \<br/>
+-H "Authorization: Bearer YOUR_API_KEY" \<br/>
+-H "Content-Type: application/json" \<br/>
+-d '{"screen_name": "ctScreener", "keyword": ["$ctS"], "start_date": "2025-06-16", "end_date": "2025-06-23"}'
+      </code>
+    </div>
+  </details>
+</div>
+
+<div class="section">
+  <details style="cursor: pointer;">
+    <summary style="font-size: 18px; font-weight: bold; color: #fff;">
+      📦 How to check Job result (Click to expand)
+    </summary>
+    <div style="margin-top: 15px; font-size: 14px; line-height: 1.6; color: #ccc;">
+      📌 After submitting a search, you will receive a <code>job_id</code>.<br/><br/>
+      ✅ Use <code>GET /job/{job_id}</code> to check status/result.<br/><br/>
+      ✅ <b>Example cURL:</b>
+      <code>
+curl -X GET https://api.ctscreener.xyz/job/search_1234567890_xxxxxxxx \<br/>
+-H "Authorization: Bearer YOUR_API_KEY"
+      </code><br/><br/>
+      ✅ When <code>status = "completed"</code>, the response will include the tweet list.
+    </div>
+  </details>
+</div>
 
   <div class="section">
     <label>🔐 Authorization Token</label>
@@ -74,16 +129,16 @@
   <div class="section">
     <h3>1️⃣ Submit a New Search</h3>
     <label>Screen Name</label>
-    <input type="text" id="screenName" value="TheDAOLabs" />
+    <input type="text" id="screenName" value="ctScreener" />
 
     <label>Keywords (comma separated)</label>
-    <input type="text" id="keywords" value="SocialMining,ILO" />
+    <input type="text" id="keywords" value="$ctS" />
 
     <label>Start Date (YYYY-MM-DD)</label>
-    <input type="text" id="startDate" value="2025-04-15" />
+    <input type="text" id="startDate" value="2025-06-16" />
 
     <label>End Date (YYYY-MM-DD)</label>
-    <input type="text" id="endDate" value="2025-04-27" />
+    <input type="text" id="endDate" value="2025-06-23" />
 
     <button onclick="submitSearch()">Submit Search</button>
   </div>
@@ -92,7 +147,6 @@
     <h3>2️⃣ Check Job Result</h3>
     <label>Job ID</label>
     <input type="text" id="jobId" placeholder="Paste job ID here to view result" />
-    <button onclick="scanRetweeters()">📢 Scan Retweeters</button>
     <button onclick="checkJob()">Check Job</button>
   </div>
 
@@ -100,150 +154,121 @@
     <h3>📦 API Response</h3>
     <pre id="output">{ "status": "waiting for action..." }</pre>
     <button onclick="downloadCSV()">📥 Download CSV</button>
-  </div>
+<script>
+  const baseUrl = location.origin.includes('localhost')
+    ? 'http://localhost:3000'
+    : 'https://api.ctscreener.xyz';
 
-  <script>
-    const baseUrl = location.origin.includes('localhost')
-      ? 'http://localhost:3000'
-      : location.origin.includes('157.180.95.110')
-        ? 'http://157.180.95.110:3000'
-        : 'http://129.146.240.20:3000';
+  function submitSearch() {
+    const token = document.getElementById('authToken').value;
+    const screenName = document.getElementById('screenName').value;
+    const keywords = document.getElementById('keywords').value.split(',').map(k => k.trim());
+    const startDate = document.getElementById('startDate').value;
+    const endDate = document.getElementById('endDate').value;
 
-    function submitSearch() {
-      const token = document.getElementById('authToken').value;
-      const screenName = document.getElementById('screenName').value;
-      const keywords = document.getElementById('keywords').value.split(',').map(k => k.trim());
-      const startDate = document.getElementById('startDate').value;
-      const endDate = document.getElementById('endDate').value;
-
-      fetch(`${baseUrl}/search`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer ' + token
-        },
-        body: JSON.stringify({
-          screen_name: screenName,
-          keyword: keywords,
-          start_date: startDate,
-          end_date: endDate
-        })
+    fetch(`${baseUrl}/search`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + token
+      },
+      body: JSON.stringify({
+        screen_name: screenName,
+        keyword: keywords,
+        start_date: startDate,
+        end_date: endDate
       })
-      .then(res => res.json())
-      .then(data => {
-        document.getElementById('output').textContent = JSON.stringify(data, null, 2);
-        if (data.job_id) {
-          document.getElementById('jobId').value = data.job_id;
-        }
-      })
-      .catch(err => {
-        document.getElementById('output').textContent = "❌ Error: " + err;
-      });
+    })
+    .then(res => res.json())
+    .then(data => {
+      document.getElementById('output').textContent = JSON.stringify(data, null, 2);
+      if (data.job_id) {
+        document.getElementById('jobId').value = data.job_id;
+      }
+    })
+    .catch(err => {
+      document.getElementById('output').textContent = "❌ Error: " + err;
+    });
+  }
+
+  function checkJob() {
+    const token = document.getElementById('authToken').value;
+    const jobId = document.getElementById('jobId').value;
+
+    fetch(`${baseUrl}/job/${jobId}`, {
+      method: 'GET',
+      headers: {
+        'Authorization': `Bearer ${token}`
+      }
+    })
+    .then(res => res.json())
+    .then(data => {
+      document.getElementById('output').textContent = JSON.stringify(data, null, 2);
+    })
+    .catch(err => {
+      document.getElementById('output').textContent = "❌ Error: " + err;
+    });
+  }
+
+  function downloadCSV() {
+    const CSV_HEADERS = [
+      "job_id",
+      "keyword",
+      "tweetId",
+      "tweeter",
+      "retweeter",
+      "datetime",
+      "textContent",
+      "likes",
+      "retweets",
+      "replies",
+      "views",
+      "statusLink"
+    ];
+    const outputText = document.getElementById('output').textContent;
+    let data;
+
+    try {
+      data = JSON.parse(outputText);
+    } catch (err) {
+      alert("❌ Invalid JSON format");
+      return;
     }
 
-    function checkJob() {
-      const token = document.getElementById('authToken').value;
-      const jobId = document.getElementById('jobId').value;
-
-      fetch(`${baseUrl}/job/${jobId}`, {
-        method: 'GET',
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
-      })
-      .then(res => res.json())
-      .then(data => {
-        document.getElementById('output').textContent = JSON.stringify(data, null, 2);
-      })
-      .catch(err => {
-        document.getElementById('output').textContent = "❌ Error: " + err;
-      });
+    if (!data.tweets || !Array.isArray(data.tweets)) {
+      alert("⚠️ No tweet data available to export.");
+      return;
     }
 
-    function downloadCSV() {
-      const CSV_HEADERS = [
-        "job_id",
-        "keyword",
-        "tweetId",
-        "tweeter",
-        "retweeter",
-        "datetime",
-        "textContent",
-        "likes",
-        "retweets",
-        "replies",
-        "views",
-        "statusLink"
-      ];
-      const outputText = document.getElementById('output').textContent;
-      let data;
+    const tweets = data.tweets;
 
-      try {
-        data = JSON.parse(outputText);
-      } catch (err) {
-        alert("❌ Invalid JSON format");
-        return;
-      }
+    const headers = CSV_HEADERS;
 
-      if (!data.tweets || !Array.isArray(data.tweets)) {
-        alert("⚠️ No tweet data available to export.");
-        return;
-      }
+    const jobId = data.job_id || "";
+    const keyword = Array.isArray(data.keyword) ? data.keyword.join(" | ") : (data.keyword || "");
+    const csvRows = [headers.join(",")];
 
-      const tweets = data.tweets;
-
-      const headers = CSV_HEADERS;
-
-      const jobId = data.job_id || "";
-      const keyword = Array.isArray(data.keyword) ? data.keyword.join(" | ") : (data.keyword || "");
-      const csvRows = [headers.join(",")];
-
-      for (const tweet of tweets) {
-        const row = headers.map(field => {
-          if (field === "job_id") return `"${jobId}"`;
-          if (field === "keyword") return `"${keyword}"`;
+    for (const tweet of tweets) {
+      const row = headers.map(field => {
+        if (field === "job_id") return `"${jobId}"`;
+        if (field === "keyword") return `"${keyword}"`;
         const value = tweet[field] || "";
         return `"${String(value).replace(/"/g, '""')}"`;
       }).join(",");
       csvRows.push(row);
     }
 
-      const csvContent = csvRows.join("\n");
-      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-      const url = URL.createObjectURL(blob);
+    const csvContent = csvRows.join("\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
 
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `${data.job_id || "tweets"}.csv`;
-      a.click();
-      URL.revokeObjectURL(url);
-    }
-
-    function scanRetweeters() {
-  const token = document.getElementById('authToken').value;
-  const jobId = document.getElementById('jobId').value;
-
-  if (!jobId) {
-    alert("⚠️ Please enter a job ID first.");
-    return;
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${data.job_id || "tweets"}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
   }
-
-  fetch(`${baseUrl}/job/retweeters`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${token}`
-    },
-    body: JSON.stringify({ job_id: jobId })
-  })
-  .then(res => res.json())
-  .then(data => {
-    document.getElementById('output').textContent = JSON.stringify(data, null, 2);
-  })
-  .catch(err => {
-    document.getElementById('output').textContent = "❌ Error: " + err;
-  });
-}
-  </script>
+</script>
+  </div>
 </body>
-</html>
+
