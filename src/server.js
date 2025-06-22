@@ -1,6 +1,8 @@
 // src/server.js
 import express from "express";
 import cors from "cors";
+import { mixedAuth } from "./middlewares/auth.js";
+import jwt from "jsonwebtoken";
 import bodyParser from "body-parser";
 import puppeteer from "puppeteer-extra";
 import { setImmediate } from "timers";
@@ -52,6 +54,7 @@ const db = mongoClient.db("twscanner");
 const jobsCollection = db.collection("jobs");
 const tweetsCollection = db.collection("tweets");
 const usersCollection = db.collection("users");
+const apiUsersCollection = db.collection("api_users");
 
 await initLogger();
 
@@ -62,32 +65,8 @@ app.use(express.static(path.resolve("public")));
 app.use(bodyParser.json());
 
 app.use((req, res, next) => {
-  const publicPaths = ["/test.html", "/favicon.ico", "/css/", "/js/"];
-  if (
-    req.method === "OPTIONS" ||
-    publicPaths.some((path) => req.path.startsWith(path))
-  ) {
-    return next();
-  }
-
-  const authHeader = req.headers["authorization"];
-  if (!authHeader || !authHeader.startsWith("Bearer ")) {
-    return res
-      .status(401)
-      .json({ error: "Missing or invalid Authorization header." });
-  }
-  const token = authHeader.split(" ")[1];
-  const validTokens = (
-    process.env.API_SECRET_TOKENS ||
-    process.env.API_SECRET_TOKEN ||
-    ""
-  )
-    .split(",")
-    .map((t) => t.trim());
-  if (!validTokens.includes(token)) {
-    return res.status(403).json({ error: "Invalid API token." });
-  }
-  next();
+  if (req.path === "/api/request-key") return next();
+  return mixedAuth(req, res, next);
 });
 
 app.post("/search", async (req, res) => {
@@ -929,6 +908,64 @@ app.get("/pool/status", (req, res) => {
 
 app.get("/status", (req, res) => {
   res.json({ status: "ok", time: new Date().toISOString() });
+});
+
+app.post("/api/request-key", async (req, res) => {
+  const { wallet, name } = req.body;
+
+  if (!wallet) {
+    return res.status(400).json({ error: "Missing wallet address" });
+  }
+
+  const walletAddress = wallet.toLowerCase();
+
+  let user = await apiUsersCollection.findOne({ wallet: walletAddress });
+
+  if (user) {
+    const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000);
+    if (user.created_at && user.created_at > oneHourAgo) {
+      return res.status(429).json({
+        success: false,
+        error:
+          "You have requested an API key recently. Please wait before requesting again.",
+      });
+    }
+
+    const token = jwt.sign(
+      { id: user.user_id, wallet: user.wallet, plan: user.plan },
+      process.env.JWT_SECRET,
+      { expiresIn: "90d" },
+    );
+
+    return res.json({
+      success: true,
+      token,
+      message: "✅ Existing API Key reused.",
+    });
+  }
+
+  user = {
+    user_id: `api_${Date.now()}`,
+    wallet: walletAddress,
+    name: name || "",
+    plan: "free",
+    created_at: new Date(),
+    is_active: false,
+  };
+  await apiUsersCollection.insertOne(user);
+
+  const token = jwt.sign(
+    { id: user.user_id, wallet: user.wallet, plan: user.plan },
+    process.env.JWT_SECRET,
+    { expiresIn: "90d" },
+  );
+
+  res.json({
+    success: true,
+    token,
+    message:
+      "✅ Here is your API Key. Please contact project owner to activiate your API key.",
+  });
 });
 
 app.listen(port, async () => {
