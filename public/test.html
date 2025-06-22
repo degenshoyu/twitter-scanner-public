@@ -7,21 +7,21 @@
   <style>
     body {
       font-family: Arial, sans-serif;
-      background-color: #121212;
-      color: #ddd;
+      background-color: #f9f9f9;
+      color: #333;
       padding: 20px;
     }
 
     h2, h3 {
-      color: #fff;
+      color: #111;
     }
 
     .section {
-      background: #1e1e1e;
+      background: #fff;
       border-radius: 8px;
       padding: 20px;
       margin-bottom: 20px;
-      box-shadow: 0 2px 10px rgba(0,0,0,0.5);
+      box-shadow: 0 2px 8px rgba(0,0,0,0.1);
     }
 
     label {
@@ -36,9 +36,9 @@
       margin-top: 4px;
       box-sizing: border-box;
       border-radius: 4px;
-      border: 1px solid #555;
-      background: #222;
-      color: #ddd;
+      border: 1px solid #ccc;
+      background: #fff;
+      color: #333;
     }
 
     button {
@@ -56,12 +56,15 @@
     }
 
     pre, code {
-      background: #000;
-      color: #0f0;
+      background: #f5f5f5;
+      color: #222;
       padding: 10px;
       border-radius: 6px;
       display: block;
       white-space: pre-wrap;
+    }
+    details div {
+      color: #333;
     }
   </style>
 </head>
@@ -71,10 +74,10 @@
 
 <div class="section">
   <details style="cursor: pointer;">
-    <summary style="font-size: 18px; font-weight: bold; color: #fff;">
+    <summary style="font-size: 18px; font-weight: bold; color: #111;">
       📘 How to use Search API (Click to expand)
     </summary>
-    <div style="margin-top: 15px; font-size: 14px; line-height: 1.6; color: #ccc;">
+    <div style="margin-top: 15px; font-size: 14px; line-height: 1.6; color: #333;">
       🔑 <b>Endpoint:</b> <code>POST /search</code><br/><br/>
       ✅ <b>JSON Body:</b><br/>
       - <code>screen_name</code> (optional): Twitter username.<br/>
@@ -105,10 +108,10 @@ curl -X POST https://api.ctscreener.xyz/search \<br/>
 
 <div class="section">
   <details style="cursor: pointer;">
-    <summary style="font-size: 18px; font-weight: bold; color: #fff;">
+    <summary style="font-size: 18px; font-weight: bold; color: #111;">
       📦 How to check Job result (Click to expand)
     </summary>
-    <div style="margin-top: 15px; font-size: 14px; line-height: 1.6; color: #ccc;">
+    <div style="margin-top: 15px; font-size: 14px; line-height: 1.6; color: #333;">
       📌 After submitting a search, you will receive a <code>job_id</code>.<br/><br/>
       ✅ Use <code>GET /job/{job_id}</code> to check status/result.<br/><br/>
       ✅ <b>Example cURL:</b>
@@ -271,4 +274,3 @@ curl -X GET https://api.ctscreener.xyz/job/search_1234567890_xxxxxxxx \<br/>
 </script>
   </div>
 </body>
-
