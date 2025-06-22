@@ -83,6 +83,15 @@ app.use((req, res, next) => {
 
 app.use(async (req, res, next) => {
   if (req.user?.type === "jwt") {
+    const apiUser = await apiUsersCollection.findOne({ user_id: req.user.id });
+
+    if (
+      apiUser?.monthly_quota &&
+      apiUser.usage_count >= apiUser.monthly_quota
+    ) {
+      return res.status(429).json({ error: "Monthly quota exceeded." });
+    }
+
     await apiUsersCollection.updateOne(
       { user_id: req.user.id },
       { $inc: { usage_count: 1 } },
@@ -94,12 +103,33 @@ app.use(async (req, res, next) => {
 app.post("/search", jwtLimiter, async (req, res) => {
   const { screen_name, keyword, start_date, end_date, mode } = req.body;
 
+  if (!start_date || !end_date) {
+    return res.status(400).json({
+      error: "Both start_date and end_date are required.",
+    });
+  }
+
+  const start = new Date(start_date);
+  const end = new Date(end_date);
+  const diffInDays = (end - start) / (1000 * 60 * 60 * 24);
+
+  if (isNaN(start) || isNaN(end) || start >= end) {
+    return res.status(400).json({
+      error: "Invalid date range: start_date must be before end_date.",
+    });
+  }
+
+  if (diffInDays > 10) {
+    return res.status(400).json({
+      error: "Date range must be less than or equal to 10 days.",
+    });
+  }
+
   const exclude_name = [...(req.body.exclude_name || []), ...blacklist];
 
-  if (!screen_name && !keyword && !start_date && !end_date) {
+  if (!screen_name && !keyword) {
     return res.status(400).json({
-      error:
-        "At least one of screen_name, keyword, start_date, or end_date is required",
+      error: "At least one of screen_name, keyword is required",
     });
   }
   const { job_id } = await createNewJob({
@@ -973,6 +1003,8 @@ app.post("/api/request-key", jwtLimiter, async (req, res) => {
     plan: "free",
     created_at: new Date(),
     is_active: false,
+    usage_count: 0,
+    monthly_quota: 10000,
   };
   await apiUsersCollection.insertOne(user);
 
@@ -987,6 +1019,27 @@ app.post("/api/request-key", jwtLimiter, async (req, res) => {
     token,
     message:
       "✅ Here is your API Key. Please contact project owner to activiate your API key.",
+  });
+});
+
+app.get("/api/user-status", mixedAuth, async (req, res) => {
+  if (req.user?.type !== "jwt") {
+    return res.status(403).json({ error: "Not a JWT user." });
+  }
+
+  const apiUser = await apiUsersCollection.findOne({ user_id: req.user.id });
+  if (!apiUser) {
+    return res.status(404).json({ error: "API user not found." });
+  }
+
+  res.json({
+    user_id: apiUser.user_id,
+    wallet: apiUser.wallet,
+    plan: apiUser.plan,
+    usage_count: apiUser.usage_count || 0,
+    quota: apiUser.monthly_quota || "unlimited",
+    is_active: apiUser.is_active,
+    created_at: apiUser.created_at,
   });
 });
 
