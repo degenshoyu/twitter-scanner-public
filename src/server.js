@@ -30,6 +30,7 @@ import { logWithTimestamp, logWithJobs } from "./utils/utils.js";
 import { MongoClient } from "mongodb";
 import pLimit from "p-limit";
 import blacklist from "./config/blacklist.json" assert { type: "json" };
+import rateLimit from "express-rate-limit";
 
 dotenv.config();
 
@@ -56,6 +57,17 @@ const tweetsCollection = db.collection("tweets");
 const usersCollection = db.collection("users");
 const apiUsersCollection = db.collection("api_users");
 
+const jwtLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 5,
+  keyGenerator: (req) => {
+    return req.user?.id || req.ip;
+  },
+  handler: (req, res) => {
+    res.status(429).json({ error: "Too many requests. Please slow down." });
+  },
+});
+
 await initLogger();
 
 await initPool();
@@ -69,7 +81,17 @@ app.use((req, res, next) => {
   return mixedAuth(req, res, next);
 });
 
-app.post("/search", async (req, res) => {
+app.use(async (req, res, next) => {
+  if (req.user?.type === "jwt") {
+    await apiUsersCollection.updateOne(
+      { user_id: req.user.id },
+      { $inc: { usage_count: 1 } },
+    );
+  }
+  next();
+});
+
+app.post("/search", jwtLimiter, async (req, res) => {
   const { screen_name, keyword, start_date, end_date, mode } = req.body;
 
   const exclude_name = [...(req.body.exclude_name || []), ...blacklist];
@@ -119,7 +141,7 @@ app.post("/search", async (req, res) => {
   })();
 });
 
-app.post("/search/early", async (req, res) => {
+app.post("/search/early", jwtLimiter, async (req, res) => {
   const { screen_name, keyword, start_date, end_date } = req.body;
 
   const exclude_name = [...(req.body.exclude_name || []), ...blacklist];
@@ -454,7 +476,7 @@ app.get("/job/:jobId", async (req, res) => {
   res.json(response);
 });
 
-app.post("/tweet/by-id", async (req, res) => {
+app.post("/tweet/by-id", jwtLimiter, async (req, res) => {
   const { tweet_id, tweeter } = req.body;
 
   if (!tweet_id) {
@@ -556,7 +578,7 @@ app.post("/tweet/by-id", async (req, res) => {
   });
 });
 
-app.post("/job/retweeters", async (req, res) => {
+app.post("/job/retweeters", jwtLimiter, async (req, res) => {
   const { job_id } = req.body;
   if (!job_id) return res.status(400).json({ error: "Missing job_id" });
 
@@ -584,7 +606,7 @@ app.post("/job/retweeters", async (req, res) => {
   });
 });
 
-app.post("/job/retweeters/by-id", async (req, res) => {
+app.post("/job/retweeters/by-id", jwtLimiter, async (req, res) => {
   const { tweet_id, tweeter } = req.body;
   if (!tweet_id) {
     return res.status(400).json({ error: "Missing tweet_id" });
@@ -710,7 +732,7 @@ app.get("/logs", async (req, res) => {
   }
 });
 
-app.post("/user/timeline", async (req, res) => {
+app.post("/user/timeline", jwtLimiter, async (req, res) => {
   const { screen_name } = req.body;
 
   if (!screen_name || typeof screen_name !== "string") {
@@ -821,7 +843,7 @@ app.post("/user/timeline", async (req, res) => {
   });
 });
 
-app.post("/user/by-username", async (req, res) => {
+app.post("/user/by-username", jwtLimiter, async (req, res) => {
   const { screen_name } = req.body;
   if (!screen_name || typeof screen_name !== "string") {
     return res.status(400).json({ error: "Missing screen_name" });
@@ -910,7 +932,7 @@ app.get("/status", (req, res) => {
   res.json({ status: "ok", time: new Date().toISOString() });
 });
 
-app.post("/api/request-key", async (req, res) => {
+app.post("/api/request-key", jwtLimiter, async (req, res) => {
   const { wallet, name } = req.body;
 
   if (!wallet) {
