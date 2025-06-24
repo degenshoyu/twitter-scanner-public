@@ -47,7 +47,7 @@ app.use(
 
 const port = 3000;
 
-const globalLdaily_limitimiter = pLimit(5);
+const globalLimiter = pLimit(5);
 
 const mongoClient = new MongoClient(process.env.MONGO_URI);
 
