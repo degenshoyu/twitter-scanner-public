@@ -38,12 +38,7 @@ const app = express();
 
 app.use(
   cors({
-    origin: [
-      "http://157.180.95.110/",
-      "http://localhost:3000",
-      "https://www.ctscreener.xyz",
-      "http://localhost:3001",
-    ],
+    origin: ["http://157.180.95.110/", "http://localhost:3000"],
     methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization"],
     credentials: true,
@@ -52,7 +47,7 @@ app.use(
 
 const port = 3000;
 
-const globalLimiter = pLimit(5);
+const globalLdaily_limitimiter = pLimit(5);
 
 const mongoClient = new MongoClient(process.env.MONGO_URI);
 
@@ -65,7 +60,7 @@ const apiUsersCollection = db.collection("api_users");
 
 const jwtLimiter = rateLimit({
   windowMs: 60 * 1000,
-  max: 5,
+  max: 10,
   keyGenerator: (req) => {
     return req.user?.id || req.ip;
   },
