@@ -38,7 +38,11 @@ const app = express();
 
 app.use(
   cors({
-    origin: ["http://157.180.95.110/", "http://localhost:3000"],
+    origin: [
+      "https://www.ctscreener.xyz",
+      "http://157.180.95.110/",
+      "http://localhost:3000",
+    ],
     methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization"],
     credentials: true,
