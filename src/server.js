@@ -31,6 +31,7 @@ import { MongoClient } from "mongodb";
 import pLimit from "p-limit";
 import blacklist from "./config/blacklist.json" assert { type: "json" };
 import rateLimit from "express-rate-limit";
+import createPriceRouter from "./routes/price.js";
 
 dotenv.config();
 
@@ -291,6 +292,18 @@ app.get("/job/:jobId", async (req, res) => {
   const { jobId } = req.params;
   const job = await jobsCollection.findOne({ job_id: jobId });
   const includeHistory = req.query.include_history === "true";
+
+  if (job.type === "price") {
+    return res.json({
+      job_id: job.job_id,
+      status: job.status,
+      mint: job.mint,
+      timestamp: job.timestamp,
+      timestamp_iso: job.timestamp_iso,
+      ...(job.price && { price: job.price }),
+      ...(job.error && { error: job.error }),
+    });
+  }
 
   if (!job) {
     return res.status(404).json({ error: "Job not found" });
@@ -1038,6 +1051,8 @@ app.get("/api/user-status", mixedAuth, async (req, res) => {
     created_at: apiUser.created_at,
   });
 });
+
+app.use("/api/solana", createPriceRouter(db));
 
 app.listen(port, async () => {
   console.log(`🚀 Server running at http://localhost:${port}`);

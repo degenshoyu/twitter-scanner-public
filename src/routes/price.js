@@ -1,0 +1,118 @@
+// routes/price.js
+import express from "express";
+import { resolveRelatedAddress } from "../solanaPrice/resolveRelatedAddress.js";
+import { autoFetchHistoricalPrice } from "../solanaPrice/autoFetchHistoricalPrice.js";
+import { logWithJobs } from "../utils/utils.js";
+import { mixedAuth } from "../middlewares/auth.js";
+import { v4 as uuidv4 } from "uuid";
+
+export default function createPriceRouter(db) {
+  const router = express.Router();
+  const jobsCollection = db.collection("jobs");
+
+  router.use(mixedAuth);
+
+  router.get("/price", async (req, res) => {
+    const { mint, timestamp, timestamp_iso, job_id } = req.query;
+
+    let unixTime = null;
+    if (timestamp) {
+      unixTime = parseInt(timestamp);
+    } else if (timestamp_iso) {
+      const parsed = Date.parse(timestamp_iso);
+      if (isNaN(parsed)) {
+        return res.status(400).json({ error: "Invalid ISO timestamp format." });
+      }
+      unixTime = Math.floor(parsed / 1000);
+    }
+
+    if (!mint || !unixTime) {
+      return res.status(400).json({ error: "Missing mint or timestamp." });
+    }
+
+    try {
+      logWithJobs(`🔍 Resolving price for ${mint}`, job_id, null);
+      const resolved = await resolveRelatedAddress(mint);
+      const price = await autoFetchHistoricalPrice(resolved, unixTime);
+      logWithJobs(`✅ Price = $${price.toFixed(6)}`, job_id, null);
+
+      res.json({
+        mint,
+        timestamp: unixTime,
+        timestamp_iso: new Date(unixTime * 1000).toISOString(),
+        price,
+      });
+    } catch (err) {
+      logWithJobs(`❌ Price fetch failed: ${err.message}`, job_id, null);
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  router.post("/price", async (req, res) => {
+    const { mint, timestamp, timestamp_iso } = req.body;
+
+    let unixTime = null;
+    if (timestamp) {
+      unixTime = parseInt(timestamp);
+    } else if (timestamp_iso) {
+      const parsed = Date.parse(timestamp_iso);
+      if (isNaN(parsed)) {
+        return res.status(400).json({ error: "Invalid ISO timestamp." });
+      }
+      unixTime = Math.floor(parsed / 1000);
+    }
+
+    if (!mint || !unixTime) {
+      return res.status(400).json({ error: "Missing mint or timestamp." });
+    }
+
+    const job_id = `price_${Date.now()}_${uuidv4()}`;
+
+    await jobsCollection.insertOne({
+      job_id,
+      type: "price",
+      status: "processing",
+      created_at: new Date(),
+      mint,
+      timestamp: unixTime,
+      timestamp_iso: new Date(unixTime * 1000).toISOString(),
+    });
+
+    res.json({ success: true, job_id });
+
+    setImmediate(async () => {
+      try {
+        const resolved = await resolveRelatedAddress(mint);
+        const price = await autoFetchHistoricalPrice(resolved, unixTime);
+
+        await jobsCollection.updateOne(
+          { job_id },
+          {
+            $set: {
+              status: "completed",
+              price,
+              completed_at: new Date(),
+            },
+          },
+        );
+
+        logWithJobs(`✅ [Price Job] Complete: $${price}`, job_id, null);
+      } catch (err) {
+        await jobsCollection.updateOne(
+          { job_id },
+          {
+            $set: {
+              status: "failed",
+              error: err.message,
+              failed_at: new Date(),
+            },
+          },
+        );
+
+        logWithJobs(`❌ [Price Job] Failed: ${err.message}`, job_id, null);
+      }
+    });
+  });
+
+  return router;
+}
