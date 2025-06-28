@@ -107,7 +107,8 @@ app.use(async (req, res, next) => {
 });
 
 app.post("/search", jwtLimiter, async (req, res) => {
-  const { screen_name, keyword, start_date, end_date, mode } = req.body;
+  const { screen_name, keyword, start_date, end_date, mode, min_faves } =
+    req.body;
 
   if (!start_date || !end_date) {
     return res.status(400).json({
@@ -154,7 +155,15 @@ app.post("/search", jwtLimiter, async (req, res) => {
       );
       const { tweets, tweetIds } = await globalLimiter(() =>
         searchTwitter(
-          { screen_name, keyword, start_date, end_date, mode, exclude_name },
+          {
+            screen_name,
+            keyword,
+            start_date,
+            end_date,
+            mode,
+            exclude_name,
+            min_faves,
+          },
           tweetsCollection,
           jobsCollection,
           job_id,

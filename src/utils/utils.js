@@ -66,6 +66,7 @@ export function buildSearchUrl({
   start_date,
   end_date,
   useLive = true,
+  min_faves,
 }) {
   let qParts = [];
 
@@ -92,6 +93,10 @@ export function buildSearchUrl({
 
   if (start_date) qParts.push(`since:${start_date}`);
   if (end_date) qParts.push(`until:${end_date}`);
+
+  if (min_faves && Number.isInteger(min_faves)) {
+    qParts.push(`min_faves:${min_faves}`);
+  }
 
   qParts.push(`-filter:replies`);
 

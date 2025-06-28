@@ -281,11 +281,19 @@ async function searchTwitterCore({
   exclude_name,
   start_date,
   end_date,
+  min_faves,
   page,
   jobId,
   jobsCollection,
 }) {
-  const options = { screen_name, keyword, exclude_name, start_date, end_date };
+  const options = {
+    screen_name,
+    keyword,
+    exclude_name,
+    start_date,
+    end_date,
+    min_faves,
+  };
 
   try {
     if (page.isClosed()) {
@@ -311,8 +319,16 @@ async function searchTwitterCore({
       : keyword || "";
 
     const q = [userQuery, keywordsQuery].filter(Boolean).join(" ");
-    const searchUrlLive = buildSearchUrl({ ...options, useLive: true });
-    const searchUrlPlain = buildSearchUrl({ ...options, useLive: false });
+    const searchUrlLive = buildSearchUrl({
+      ...options,
+      useLive: true,
+      min_faves: options.min_faves,
+    });
+    const searchUrlPlain = buildSearchUrl({
+      ...options,
+      useLive: false,
+      min_faves: options.min_faves,
+    });
 
     const proxyServer = process.env.HTTP_PROXY || null;
 
