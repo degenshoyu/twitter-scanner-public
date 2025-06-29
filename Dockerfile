@@ -5,7 +5,7 @@ FROM node:20-bullseye
 WORKDIR /app
 
 # Install minimal Chrome dependencies + Chrome
-RUN apt-get update && apt-get install -y \
+RUN apt-get update && apt-get install -y --fix-missing \
   wget curl unzip fonts-liberation \
   libnss3 libxss1 libasound2 libatk-bridge2.0-0 libgtk-3-0 \
   gnupg ca-certificates chromium \
