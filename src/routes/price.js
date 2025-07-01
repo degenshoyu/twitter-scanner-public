@@ -102,9 +102,11 @@ export default function createPriceRouter(db) {
       mint,
       timestamp: unixTime,
       timestamp_iso: new Date(unixTime * 1000).toISOString(),
+      tweet_id,
+      key,
     });
 
-    res.json({ success: true, job_id });
+    res.json({ success: true, job_id, key });
 
     setImmediate(async () => {
       try {
@@ -130,6 +132,7 @@ export default function createPriceRouter(db) {
               status: "completed",
               price,
               completed_at: new Date(),
+              key,
             },
           },
         );
@@ -143,6 +146,7 @@ export default function createPriceRouter(db) {
               status: "failed",
               error: err.message,
               failed_at: new Date(),
+              key,
             },
           },
         );
