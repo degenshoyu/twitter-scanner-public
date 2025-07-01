@@ -33,18 +33,44 @@ export default function createPriceRouter(db) {
     try {
       logWithJobs(`🔍 Resolving price for ${mint}`, job_id, null);
       const resolved = await resolveRelatedAddress(mint);
-      const price = await autoFetchHistoricalPrice(resolved, unixTime);
+      console.log(
+        `[DEBUG] Saving price for ${mint} @ ${unixTime} with job ${job_id}`,
+      );
+      const price = await autoFetchHistoricalPrice(
+        mint,
+        resolved.pairAddress,
+        unixTime,
+        {
+          jobId: job_id,
+        },
+      );
       logWithJobs(`✅ Price = $${price.toFixed(6)}`, job_id, null);
 
-      res.json({
-        mint,
-        timestamp: unixTime,
-        timestamp_iso: new Date(unixTime * 1000).toISOString(),
-        price,
-      });
+      await jobsCollection.updateOne(
+        { job_id },
+        {
+          $set: {
+            status: "completed",
+            price,
+            completed_at: new Date(),
+          },
+        },
+      );
+
+      logWithJobs(`✅ [Price Job] Complete: $${price}`, job_id, null);
     } catch (err) {
-      logWithJobs(`❌ Price fetch failed: ${err.message}`, job_id, null);
-      res.status(500).json({ error: err.message });
+      await jobsCollection.updateOne(
+        { job_id },
+        {
+          $set: {
+            status: "failed",
+            error: err.message,
+            failed_at: new Date(),
+          },
+        },
+      );
+
+      logWithJobs(`❌ [Price Job] Failed: ${err.message}`, job_id, null);
     }
   });
 
@@ -83,7 +109,17 @@ export default function createPriceRouter(db) {
     setImmediate(async () => {
       try {
         const resolved = await resolveRelatedAddress(mint);
-        const price = await autoFetchHistoricalPrice(resolved, unixTime);
+        console.log(
+          `[DEBUG] Saving price for ${mint} @ ${unixTime} with job ${job_id}`,
+        );
+        const price = await autoFetchHistoricalPrice(
+          mint,
+          resolved.pairAddress,
+          unixTime,
+          {
+            jobId: job_id,
+          },
+        );
 
         await jobsCollection.updateOne(
           { job_id },

@@ -1,12 +1,49 @@
 import { fetchWithRetry } from "../utils/fetchWithRetry.js";
+import { MongoClient } from "mongodb";
 
 /**
  * @param {object} resolved - result of resolveRelatedAddress(mint)
  * @param {number} timestamp - UNIX timestamp in seconds
  * @returns {Promise<number>} - USD price
  */
-export async function autoFetchHistoricalPrice(resolved, timestamp, context) {
-  const { pairAddress } = resolved;
+
+async function savePriceToMongo({ mint, price, timestamp, job_id = null }) {
+  try {
+    const client = new MongoClient(process.env.MONGO_URI);
+    await client.connect();
+    const db = client.db("ctScreener");
+    const prices = db.collection("tweet_prices");
+
+    const iso = new Date(timestamp * 1000).toISOString();
+
+    await prices.updateOne(
+      { token: mint, timestamp },
+      {
+        $set: {
+          token: mint,
+          price,
+          job_id,
+          timestamp,
+          timestamp_iso: iso,
+          updated_at: new Date(),
+        },
+      },
+      { upsert: true },
+    );
+
+    console.log(`💾 [Mongo] Saved price to DB: ${mint} @ ${iso} = ${price}`);
+    await client.close();
+  } catch (err) {
+    console.error("❌ Failed to save price to MongoDB:", err);
+  }
+}
+
+export async function autoFetchHistoricalPrice(
+  mint,
+  pairAddress,
+  timestamp,
+  context,
+) {
   const unixTime = Math.floor(timestamp);
   const iso = new Date(unixTime * 1000).toISOString();
   const id = context?.jobId || context?.tweetId || "no-id";
@@ -34,6 +71,13 @@ export async function autoFetchHistoricalPrice(resolved, timestamp, context) {
     console.log(
       `✅ [AutoFetch][${id}] Price @ ${ohlcv[0]} = ${closePrice} USD`,
     );
+
+    await savePriceToMongo({
+      mint,
+      price: closePrice,
+      timestamp: unixTime,
+      job_id: context?.jobId || null,
+    });
 
     return closePrice;
   } catch (err) {
