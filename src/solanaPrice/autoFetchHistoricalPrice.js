@@ -23,11 +23,12 @@ async function savePriceToMongo({
     const iso = new Date(timestamp * 1000).toISOString();
 
     await prices.updateOne(
-      { token: mint, timestamp },
+      { token: mint, timestamp, key: key || "price" },
       {
         $set: {
           token: mint,
           price,
+          key: key || "price",
           job_id,
           tweet_id,
           timestamp,
@@ -85,6 +86,7 @@ export async function autoFetchHistoricalPrice(
       timestamp: unixTime,
       job_id: context?.jobId || null,
       tweet_id: context?.tweetId || null,
+      key: context?.key || "price",
     });
 
     return closePrice;
