@@ -7,7 +7,13 @@ import { MongoClient } from "mongodb";
  * @returns {Promise<number>} - USD price
  */
 
-async function savePriceToMongo({ mint, price, timestamp, job_id = null }) {
+async function savePriceToMongo({
+  mint,
+  price,
+  timestamp,
+  job_id = null,
+  tweet_id = null,
+}) {
   try {
     const client = new MongoClient(process.env.MONGO_URI);
     await client.connect();
@@ -23,6 +29,7 @@ async function savePriceToMongo({ mint, price, timestamp, job_id = null }) {
           token: mint,
           price,
           job_id,
+          tweet_id,
           timestamp,
           timestamp_iso: iso,
           updated_at: new Date(),
@@ -77,6 +84,7 @@ export async function autoFetchHistoricalPrice(
       price: closePrice,
       timestamp: unixTime,
       job_id: context?.jobId || null,
+      tweet_id: context?.tweetId || null,
     });
 
     return closePrice;
