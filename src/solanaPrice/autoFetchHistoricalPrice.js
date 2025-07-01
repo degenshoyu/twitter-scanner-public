@@ -28,7 +28,7 @@ async function savePriceToMongo({
       {
         $set: {
           token: mint,
-          [key]: price,
+          price,
           key: key || "price",
           job_id,
           tweet_id,
