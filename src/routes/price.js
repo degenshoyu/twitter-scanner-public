@@ -75,7 +75,7 @@ export default function createPriceRouter(db) {
   });
 
   router.post("/price", async (req, res) => {
-    const { mint, timestamp, timestamp_iso } = req.body;
+    const { mint, timestamp, timestamp_iso, tweet_id } = req.body;
 
     let unixTime = null;
     if (timestamp) {
@@ -118,6 +118,7 @@ export default function createPriceRouter(db) {
           unixTime,
           {
             jobId: job_id,
+            tweetId: tweet_id,
           },
         );
 
