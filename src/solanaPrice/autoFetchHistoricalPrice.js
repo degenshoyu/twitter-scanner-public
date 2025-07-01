@@ -13,6 +13,7 @@ async function savePriceToMongo({
   timestamp,
   job_id = null,
   tweet_id = null,
+  key = "price",
 }) {
   try {
     const client = new MongoClient(process.env.MONGO_URI);
