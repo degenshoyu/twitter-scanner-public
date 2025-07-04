@@ -1020,7 +1020,7 @@ app.post("/api/request-key", jwtLimiter, async (req, res) => {
     name: name || "",
     plan: "free",
     created_at: new Date(),
-    is_active: false,
+    is_active: true,
     usage_count: 0,
     monthly_quota: 10000,
   };
