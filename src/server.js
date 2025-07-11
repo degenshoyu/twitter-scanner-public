@@ -7,6 +7,7 @@ import bodyParser from "body-parser";
 import puppeteer from "puppeteer-extra";
 import { setImmediate } from "timers";
 import { searchTwitter } from "./scanner/searchTweets.js";
+import { searchTwitterOnMax } from "./scanner/searchTweetsOnMax.js";
 import { fetchTweetById } from "./scanner/fetchTweetById.js";
 import { getUserInfoByUsername } from "./scanner/getUser.js";
 import { fetchUserTimelineWithPage } from "./scanner/fetchUserTimeline.js";
@@ -181,6 +182,80 @@ app.post("/search", jwtLimiter, async (req, res) => {
       await jobsCollection.updateOne(
         { job_id },
         { $set: { status: "failed", error: err.message } },
+      );
+    }
+  })();
+});
+
+app.post("/search/max", jwtLimiter, async (req, res) => {
+  const {
+    screen_name,
+    keyword,
+    start_date,
+    end_date,
+    mode,
+    min_faves,
+    max_tweets,
+  } = req.body;
+
+  const exclude_name = [...(req.body.exclude_name || []), ...blacklist];
+
+  if (!screen_name && !keyword) {
+    return res.status(400).json({
+      error: "At least one of screen_name or keyword is required.",
+    });
+  }
+
+  const { job_id } = await createNewJob({
+    type: "search_max",
+    params: { ...req.body, exclude_name },
+    jobsCollection,
+  });
+
+  res.json({ success: true, job_id });
+
+  (async () => {
+    try {
+      await jobsCollection.updateOne(
+        { job_id },
+        { $set: { status: "processing" } },
+      );
+
+      const { tweets, tweetIds } = await globalLimiter(() =>
+        searchTwitterOnMax(
+          {
+            screen_name,
+            keyword,
+            start_date,
+            end_date,
+            mode,
+            exclude_name,
+            min_faves,
+            max_tweets,
+          },
+          tweetsCollection,
+          jobsCollection,
+          job_id,
+        ),
+      );
+
+      await jobsCollection.updateOne(
+        { job_id },
+        {
+          $set: {
+            status: "completed",
+          },
+        },
+      );
+    } catch (err) {
+      await jobsCollection.updateOne(
+        { job_id },
+        {
+          $set: {
+            status: "failed",
+            error: err.message,
+          },
+        },
       );
     }
   })();
@@ -477,6 +552,7 @@ app.get("/job/:jobId", async (req, res) => {
     keyword: job.params?.keyword || null,
     start_date: job.params?.start_date,
     end_date: job.params?.end_date,
+    max_tweets: job.params?.max_tweets || null,
     tweets_count: job.tweets_count || 0,
     tweets: [],
     ...(job.error && { error: job.error }),
