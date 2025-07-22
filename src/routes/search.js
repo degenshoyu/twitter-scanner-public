@@ -37,7 +37,7 @@ export default function createSearchRouter(db, jwtLimiter) {
    *         application/json:
    *           schema:
    *             type: object
-   *             required: [start_date, end_date]
+   *             required: [screen_name, keyword, start_date, end_date]
    *             properties:
    *               screen_name:
    *                 type: array
