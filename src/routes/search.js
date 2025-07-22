@@ -37,14 +37,16 @@ export default function createSearchRouter(db, jwtLimiter) {
    *         application/json:
    *           schema:
    *             type: object
-   *             required: [screen_name, keyword, start_date, end_date]
+   *             required: [start_date, end_date]
    *             properties:
    *               screen_name:
    *                 type: array
    *                 description: One or more Twitter usernames (without @)
+   *                 example: "elonmusk"
    *               keyword:
    *                 type: array
    *                 description: One or more keywords
+   *                 example: "Doge"
    *               start_date:
    *                 type: string
    *                 format: date
@@ -169,9 +171,11 @@ export default function createSearchRouter(db, jwtLimiter) {
    *               screen_name:
    *                 type: array
    *                 description: One or more Twitter usernames (without @)
+   *                 example: "elonmusk"
    *               keyword:
    *                 type: array
    *                 description: One or more keywords
+   *                 example: "Doge"
    *               start_date:
    *                 type: string
    *                 format: date
@@ -285,9 +289,11 @@ export default function createSearchRouter(db, jwtLimiter) {
    *               screen_name:
    *                 type: array
    *                 description: One or more Twitter usernames (without @)
+   *                 example: "elonmusk"
    *               keyword:
    *                 type: array
    *                 description: One or more keywords
+   *                 example: "Doge"
    *               start_date:
    *                 type: string
    *                 format: date
