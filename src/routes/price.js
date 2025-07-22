@@ -12,6 +12,76 @@ export default function createPriceRouter(db) {
 
   router.use(mixedAuth);
 
+  /**
+ * @swagger
+ * /api/solana/price:
+ *   get:
+ *     summary: Fetch Solana token price at specific time
+ *     tags: [Solana]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: mint
+ *         schema:
+ *           type: string
+ *         required: true
+ *         description: Token mint address
+ *       - in: query
+ *         name: timestamp
+ *         schema:
+ *           type: integer
+ *         required: false
+ *         description: Unix timestamp in seconds
+ *       - in: query
+ *         name: timestamp_iso
+ *         schema:
+ *           type: string
+ *         required: false
+ *         description: ISO timestamp (alternative to `timestamp`)
+ *       - in: query
+ *         name: job_id
+ *         schema:
+ *           type: string
+ *         required: false
+ *         description: Optional job ID to link logging
+ *     responses:
+ *       200:
+ *         description: Price data resolved
+ *       400:
+ *         description: Invalid input
+
+ *   post:
+ *     summary: Create a background job to fetch token price
+ *     tags: [Solana]
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - mint
+ *             properties:
+ *               mint:
+ *                 type: string
+ *               timestamp:
+ *                 type: integer
+ *               timestamp_iso:
+ *                 type: string
+ *               tweet_id:
+ *                 type: string
+ *               key:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: Price job created
+ *       400:
+ *         description: Missing or invalid parameters
+ */
+
   router.get("/price", async (req, res) => {
     const { mint, timestamp, timestamp_iso, job_id } = req.query;
 
