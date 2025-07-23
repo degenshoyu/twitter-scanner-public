@@ -565,6 +565,39 @@ export default function createSearchRouter(db, jwtLimiter) {
             },
           },
         );
+
+        await jobsCollection.updateOne(
+          { job_id },
+          {
+            $set: {
+              tweets_count: tweetIds.length,
+              matched_tweets: tweetIds,
+              completed_at: new Date(),
+            },
+          },
+        );
+
+        if (req.body.mode === "shiller" && tweets.length > 0) {
+          const { calculateShillerScore } = await import(
+            "../utils/scoreUtils.js"
+          );
+
+          const tweetsWithScore = tweets
+            .map((t) => ({
+              ...t,
+              _score: calculateShillerScore(t),
+            }))
+            .sort((a, b) => b._score - a._score);
+
+          await jobsCollection.updateOne(
+            { job_id },
+            {
+              $set: {
+                scored_tweets: tweetsWithScore,
+              },
+            },
+          );
+        }
       } catch (err) {
         await jobsCollection.updateOne(
           { job_id },
