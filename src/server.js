@@ -24,7 +24,7 @@ import createLogRouter from "./routes/log.js";
 import createUserRouter from "./routes/user.js";
 import createPoolRouter from "./routes/pool.js";
 import createAuthRouter from "./routes/auth.js";
-import createPriceRouter from "./routes/price.js";
+// import createPriceRouter from "./routes/price.js";
 
 // Utils
 import { initLogger, getLogsCollection } from "./utils/logger.js";
@@ -115,7 +115,7 @@ app.use("/", createLogRouter(jwtLimiter));
 app.use("/", createUserRouter(db, jwtLimiter));
 app.use("/pool", createPoolRouter());
 app.use("/", createAuthRouter(db));
-app.use("/api/solana", createPriceRouter(db));
+// app.use("/api/solana", createPriceRouter(db));
 
 app.get("/status", (req, res) => {
   res.json({ status: "ok", time: new Date().toISOString() });

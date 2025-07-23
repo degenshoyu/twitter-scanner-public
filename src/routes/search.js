@@ -2,6 +2,7 @@
 import express from "express";
 import { createNewJob } from "../utils/jobUtils.js";
 import { searchTwitter } from "../scanner/searchTweets.js";
+import { searchTweetsSpeed } from "../scanner/searchTweetsSpeed.js";
 import { searchTwitterOnMax } from "../scanner/searchTweetsOnMax.js";
 import { searchEarlyTweets } from "../scanner/searchEarlyTweets.js";
 import blacklist from "../config/blacklist.json" assert { type: "json" };
@@ -423,6 +424,159 @@ export default function createSearchRouter(db, jwtLimiter) {
           },
         );
         logWithTimestamp(`❌ search/early failed: ${err.message}`);
+      }
+    });
+  });
+
+  /**
+   * @swagger
+   * /search/speed:
+   *   post:
+   *     summary: Quickly search and scroll to collect all tweets in full
+   *     tags: [Search]
+   *     security:
+   *       - bearerAuth: []
+   *     requestBody:
+   *       required: true
+   *       content:
+   *         application/json:
+   *           schema:
+   *             type: object
+   *             properties:
+   *               screen_name:
+   *                 type: array
+   *                 description: One or more Twitter usernames (without @)
+   *                 example: ["elonmusk"]
+   *               keyword:
+   *                 type: array
+   *                 description: One or more keywords
+   *                 example: ["Doge"]
+   *               start_date:
+   *                 type: string
+   *                 format: date
+   *               end_date:
+   *                 type: string
+   *                 format: date
+   *     responses:
+   *       200:
+   *         description: Job created and scanning started
+   *         content:
+   *           application/json:
+   *             schema:
+   *               type: object
+   *               properties:
+   *                 success:
+   *                   type: boolean
+   *                 job_id:
+   *                   type: string
+   */
+
+  router.post("/search/speed", jwtLimiter, async (req, res) => {
+    const { screen_name, keyword, start_date, end_date } = req.body;
+
+    const exclude_name = [...(req.body.exclude_name || []), ...blacklist];
+
+    if (!screen_name && !keyword) {
+      return res.status(400).json({
+        error: "At least one of screen_name or keyword is required.",
+      });
+    }
+
+    const { job_id } = await createNewJob({
+      type: "search_speed",
+      params: { ...req.body, exclude_name },
+      jobsCollection,
+    });
+
+    res.json({ success: true, job_id });
+
+    setImmediate(async () => {
+      try {
+        await jobsCollection.updateOne(
+          { job_id },
+          { $set: { status: "processing" } },
+        );
+
+        const tweets = await globalLimiter(() =>
+          searchTweetsSpeed(
+            { screen_name, keyword, start_date, end_date, exclude_name },
+            job_id,
+            jobsCollection,
+          ),
+        );
+
+        const now = new Date();
+        const tweetIds = [];
+
+        for (const tweet of tweets) {
+          const {
+            tweetId,
+            tweeter,
+            textContent,
+            datetime,
+            statusLink,
+            views,
+            likes,
+            replies,
+            retweets,
+            isVerified,
+          } = tweet;
+
+          await tweetsCollection.updateOne(
+            { tweetId },
+            {
+              $setOnInsert: {
+                tweetId,
+                tweeter,
+                textContent,
+                datetime,
+                statusLink,
+                initial_scanned_at: now,
+              },
+              $set: {
+                last_scanned_at: now,
+                isVerified,
+              },
+              $push: {
+                history: {
+                  scanned_at: now,
+                  job_id,
+                  views,
+                  likes,
+                  replies,
+                  retweets,
+                },
+              },
+            },
+            { upsert: true },
+          );
+
+          tweetIds.push(tweetId);
+        }
+
+        await jobsCollection.updateOne(
+          { job_id },
+          {
+            $set: {
+              status: "completed",
+              tweets_count: tweetIds.length,
+              matched_tweets: tweetIds,
+              completed_at: new Date(),
+            },
+          },
+        );
+      } catch (err) {
+        await jobsCollection.updateOne(
+          { job_id },
+          {
+            $set: {
+              status: "failed",
+              error: err.message,
+              failed_at: new Date(),
+            },
+          },
+        );
+        logWithTimestamp(`❌ search/speed failed: ${err.message}`);
       }
     });
   });
