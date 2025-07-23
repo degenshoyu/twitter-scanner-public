@@ -7,7 +7,7 @@ import path from "path";
 import dotenv from "dotenv";
 import { MongoClient } from "mongodb";
 import { v4 as uuidv4 } from "uuid";
-import rateLimit from "express-rate-limit";
+// import rateLimit from "express-rate-limit";
 import pLimit from "p-limit";
 import puppeteer from "puppeteer-extra";
 
@@ -61,6 +61,7 @@ const tweetsCollection = db.collection("tweets");
 const usersCollection = db.collection("users");
 const apiUsersCollection = db.collection("api_users");
 
+/*
 const jwtLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 10,
@@ -71,6 +72,8 @@ const jwtLimiter = rateLimit({
     res.status(429).json({ error: "Too many requests. Please slow down." });
   },
 });
+*/
+const jwtLimiter = (req, res, next) => next();
 
 await initLogger();
 
