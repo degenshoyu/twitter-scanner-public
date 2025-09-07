@@ -198,8 +198,16 @@ export default function createJobRouter(db, jwtLimiter) {
             screen_name: userData.screen_name,
             nick_name: userData.nick_name,
             description: userData.description,
-            avatar: userData.image?.contentUrl,
-            avatar_thumb: userData.image?.thumbnailUrl,
+
+            avatar:
+              typeof userData.image === "string"
+                ? userData.image
+                : (userData.image && userData.image.contentUrl) || null,
+            avatar_thumb:
+              typeof userData.thumbnail === "string"
+                ? userData.thumbnail
+                : (userData.image && userData.image.thumbnailUrl) || null,
+
             followings: userData.followings,
             followers: userData.followers,
             tweets: userData.tweets,
