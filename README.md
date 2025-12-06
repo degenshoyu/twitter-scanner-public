@@ -1,5 +1,16 @@
 # Twitter Scanner
-Node.js + Puppeteer based backend service for scanning public data from **X (Twitter)**
+### **High-performance X/Twitter Scraping Engine with Puppeteer, Proxy Rotation, Browser Pool & Job Queue**
+A production-tested backend service for collecting public Twitter data — tweets, retweeters, user profiles, timelines — using a scalable Puppeteer browser pool, MongoDB persistence, and asynchronous job processing.
+
+<br/>
+
+[![Node.js](https://img.shields.io/badge/Node.js-18+-green?style=for-the-badge&logo=node.js)](https://nodejs.org/)
+[![Puppeteer](https://img.shields.io/badge/Powered_by-Puppeteer-orange?style=for-the-badge&logo=googlechrome)](https://pptr.dev/)
+[![MongoDB](https://img.shields.io/badge/Database-MongoDB-darkgreen?style=for-the-badge&logo=mongodb)](https://www.mongodb.com/)
+[![Docker](https://img.shields.io/badge/Docker-Ready-blue?style=for-the-badge&logo=docker)](https://www.docker.com/)
+[![License](https://img.shields.io/badge/License-MIT-black?style=for-the-badge)](LICENSE)
+
+<br/>
 
 **This service powers:**
 - Fetching a list of Tweets based on **Keyword + Twitter Username**
@@ -175,6 +186,14 @@ Most endpoints follow this pattern:
 
 ---
 
+### 🔐 Authentication
+Most endpoints require an API token.
+
+Include it in the `Authorization` header:
+```
+-H "Authorization: Bearer YOUR_API_TOKEN"
+```
+
 ### 4.1 Search Tweets
 
 **Endpoint**
@@ -187,6 +206,7 @@ POST /search
 ```bash
 curl -X POST http://localhost:3000/search \
   -H "Content-Type: application/json" \
+  -H "Authorization: Bearer YOUR_API_TOKEN" \
   -d '{
     "screen_name": "elonmusk",
     "keyword": ["bitcoin"],
@@ -211,7 +231,8 @@ GET /job/{job_id}
 **Example Request**
 
 ```bash
-curl http://localhost:3000/job/search_173234234_xxxxxx
+curl http://localhost:3000/job/search_173234234_xxxxxx \
+  -H "Authorization: Bearer YOUR_API_TOKEN"
 ```
 **Example Response**
 ```
@@ -230,3 +251,71 @@ curl http://localhost:3000/job/search_173234234_xxxxxx
   ]
 }
 ```
+
+### 4.3 Other endpoints
+
+#### 4.3.1 Fetch Single Tweet by ID
+```
+POST /tweet/by-id
+```
+```
+curl -X POST http://localhost:3000/tweet/by-id \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer YOUR_API_TOKEN" \
+  -d '{"tweet_id": "123456789012345678"}'
+```
+
+#### 4.3.2 Scan retweeters
+```
+POST /job/retweeters/by-id
+```
+```
+curl -X POST http://localhost:3000/job/retweeters/by-id \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer YOUR_API_TOKEN" \
+  -d '{"tweet_id": "123456789012345678"}'
+```
+
+#### 4.3.3 Fetch User profile
+```
+POST /user/by-username
+```
+```
+curl -X POST http://localhost:3000/user/by-username \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer YOUR_API_TOKEN" \
+  -d '{"usernames":["elonmusk","cz_binance"]}'
+```
+
+#### 4.3.4 Fetch User Timeline
+```
+POST /user/timeline
+```
+```
+curl -X POST http://localhost:3000/user/timeline \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer YOUR_API_TOKEN" \
+  -d '{"screen_name":"elonmusk","max_tweets":50}'
+```
+
+## 5. Test the API in the browser
+
+This project ships with a built-in API tester located at:
+```
+public/test.html
+```
+You can open it directly in a browser after starting the server:
+```
+http://localhost:3000/public/test.html
+```
+
+This UI allows you to:
+
+- Submit a `/search`
+- Poll `/job/{job_id}`
+- View JSON responses in real time
+- Export results to CSV
+- Test authenticated and unauthenticated endpoints
+
+The test UI source can be found here:
+`public/test.html`  (see repo for full code)
