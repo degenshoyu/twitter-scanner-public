@@ -1,3 +1,5 @@
+<div align="center">
+
 # Twitter Scanner
 ### **High-performance X/Twitter Scraping Engine with Puppeteer, Proxy Rotation, Browser Pool & Job Queue**
 A production-tested backend service for collecting public Twitter data — tweets, retweeters, user profiles, timelines — using a scalable Puppeteer browser pool, MongoDB persistence, and asynchronous job processing.
@@ -12,14 +14,14 @@ A production-tested backend service for collecting public Twitter data — tweet
 
 <br/>
 
-**This service powers:**
-- Fetching a list of Tweets based on **Keyword + Twitter Username**
-- Fetching a list of Retweeters based on Tweet ID
-- Fetching basic user profile based on Twitter Username or UID
-- Fetching a tweet by tweet ID
-- Job-based asynchronous API with MongoDB persistence
-- Puppeteer browser pool with cookie rotation & proxy support
-- (Optional) Telegram live watcher for continuous monitoring
+🚀 **Features**
+- Keyword + username tweet search  
+- Retweeter extraction by tweet ID  
+- User profile & timeline fetching  
+- Puppeteer browser pool with cookie & proxy rotation  
+- Job-based async API with MongoDB storage  
+- Optional Telegram live watcher  
+- Built-in API Tester UI (`public/test.html`)  
 
 > ⚠️ **Important disclaimer**
 >
@@ -33,6 +35,8 @@ A production-tested backend service for collecting public Twitter data — tweet
 > - any other applicable platform or legal restrictions
 >
 > This project is **not** a replacement for the official Twitter/X API and should not be used for commercial, high-volume, or production-grade data extraction.
+
+</div>
 
 ---
 
