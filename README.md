@@ -110,10 +110,17 @@ npm install
 
 ### 3.3 Add Environment Variables
 
-Create `.env.api` in the project root:
+Create `.env.api` by `cp .env.api.example .env.api` in the project root:
 ```
+API_SECRET_TOKEN=123456789
 MONGO_URI=mongodb://localhost:27017
-JWT_SECRET=replace-with-strong-secret
+ENABLE_MONGO_LOG=true
+USE_BROWSER_POOL=true
+BROWSER_POOL_SIZE=2
+MAX_PAGES_PER_BROWSER=1
+MAX_WAIT_QUEUE=50
+MAX_WAIT_MS=600000
+AUTO_RESTART_TIMEOUT_MS=300000
 ENABLE_LIVE_WATCHER=false
 DUMP_HTML=false
 ```
@@ -137,3 +144,89 @@ File example:
 src/cookies/cookies_main.json
 ```
 > Format must match Chrome DevTools’ "Export cookies" JSON.
+
+---
+
+### 3.5 Run the Server with Docker
+```
+docker build -t tw-scanner:latest .
+docker-compose up -d
+```
+
+---
+
+## 4. How to Use the API
+
+Once your server is running (via Docker or Node), you can start making requests to:
+```
+http://localhost:3000
+```
+
+Swagger docs are available at:
+```
+http://localhost:3000/docs
+```
+
+Most endpoints follow this pattern:
+
+- You **submit a job** (e.g., search, retweeters, tweet-by-id)
+- Server returns a **job_id**
+- You poll `/job/{job_id}` until status = `"done"`
+
+---
+
+### 4.1 Search Tweets
+
+**Endpoint**
+
+```
+POST /search
+```
+**Example Request**
+
+```bash
+curl -X POST http://localhost:3000/search \
+  -H "Content-Type: application/json" \
+  -d '{
+    "screen_name": "elonmusk",
+    "keyword": ["bitcoin"],
+    "start_date": "2025-01-01",
+    "end_date": "2025-01-05"
+  }'
+```
+**Example Response**
+```
+{
+  "success": true,
+  "job_id": "search_173234234_xxxxxx"
+}
+```
+
+### 4.2 Get Job result
+
+**Endpoint**
+```
+GET /job/{job_id}
+```
+**Example Request**
+
+```bash
+curl http://localhost:3000/job/search_173234234_xxxxxx
+```
+**Example Response**
+```
+{
+  "job_id": "search_xxx",
+  "status": "done",
+  "tweets": [
+    {
+      "tweetId": "12345",
+      "text": "...",
+      "screenName": "elonmusk",
+      "likes": 123,
+      "retweets": 12,
+      "views": 9999
+    }
+  ]
+}
+```
