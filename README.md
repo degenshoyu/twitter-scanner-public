@@ -14,6 +14,8 @@ A production-tested backend service for collecting public Twitter data — tweet
 
 <br/>
 
+</div>
+
 🚀 **Features**
 - Keyword + username tweet search  
 - Retweeter extraction by tweet ID  
@@ -35,8 +37,6 @@ A production-tested backend service for collecting public Twitter data — tweet
 > - any other applicable platform or legal restrictions
 >
 > This project is **not** a replacement for the official Twitter/X API and should not be used for commercial, high-volume, or production-grade data extraction.
-
-</div>
 
 ---
 
