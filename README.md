@@ -1,8 +1,11 @@
 <div align="center">
 
 # Twitter Scanner
+
+🌐 Languages: [English](README.md) | [中文说明](README_CN.md)
+
 ### **High-performance X/Twitter Scraping Engine with Puppeteer, Proxy Rotation, Browser Pool & Job Queue**
-A production-tested backend service for collecting public Twitter data — tweets, retweeters, user profiles, timelines — using a scalable Puppeteer browser pool, MongoDB persistence, and asynchronous job processing.
+A backend service for collecting public Twitter data, tweets, retweeters, user profiles, timelines, using a scalable Puppeteer browser pool, MongoDB persistence, and asynchronous job processing.
 
 <br/>
 
@@ -17,13 +20,13 @@ A production-tested backend service for collecting public Twitter data — tweet
 </div>
 
 🚀 **Features**
-- Keyword + username tweet search  
-- Retweeter extraction by tweet ID  
-- User profile & timeline fetching  
-- Puppeteer browser pool with cookie & proxy rotation  
-- Job-based async API with MongoDB storage  
-- Optional Telegram live watcher  
-- Built-in API Tester UI (`public/test.html`)  
+- Keyword + username tweet search
+- Retweeter extraction by tweet ID
+- User profile & timeline fetching
+- Puppeteer browser pool with cookie & proxy rotation
+- Job-based async API with MongoDB storage
+- Optional Telegram live watcher
+- Built-in API Tester UI (`public/test.html`)
 
 > ⚠️ **Important disclaimer**
 >
@@ -186,7 +189,7 @@ Most endpoints follow this pattern:
 
 - You **submit a job** (e.g., search, retweeters, tweet-by-id)
 - Server returns a **job_id**
-- You poll `/job/{job_id}` until status = `"done"`
+- You poll `/job/{job_id}` until status = `"completed"`
 
 ---
 
