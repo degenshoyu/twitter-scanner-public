@@ -2,10 +2,10 @@
 Node.js + Puppeteer based backend service for scanning public data from **X (Twitter)**
 
 **This service powers:**
-- **Keyword + Twitter Username** based tweet search
-- Retweeter list extraction by tweet ID
-- Single tweet fetch by ID
-- User timeline fetch + basic user profile enrichment
+- Fetching a list of Tweets based on **Keyword + Twitter Username**
+- Fetching a list of Retweeters based on Tweet ID
+- Fetching basic user profile based on Twitter Username or UID
+- Fetching a tweet by tweet ID
 - Job-based asynchronous API with MongoDB persistence
 - Puppeteer browser pool with cookie rotation & proxy support
 - (Optional) Telegram live watcher for continuous monitoring
@@ -29,7 +29,7 @@ Node.js + Puppeteer based backend service for scanning public data from **X (Twi
 
 The backend exposes a REST API (documented via Swagger) that allows clients to:
 
-1. **Submit scan jobs**  
+1. **Submit scan jobs**
    - Search tweets by query (`/search`, `/search/max`, `/search/early`, `/search/speed`)
    - Scan retweeters for a given tweet (`/job/retweeters`, `/job/retweeters/by-id`)
    - Fetch a single tweet by ID (`/tweet/by-id`)
@@ -37,8 +37,8 @@ The backend exposes a REST API (documented via Swagger) that allows clients to:
    - Fetch user profiles in batch (`/user/by-username`)
    - Request / update Solana token price snapshots (`/price`)
 
-2. **Poll job status and retrieve results**  
-   - `/job/:jobId` returns current status (`queued`, `processing`, `done`, `failed`)  
+2. **Poll job status and retrieve results**
+   - `/job/:jobId` returns current status (`queued`, `processing`, `done`, `failed`)
      and, once finished, returns the stored tweets / retweeter list / price data.
 
 3. **Inspect logs and system health**
@@ -71,3 +71,38 @@ Internally, the service:
   - Pushes new tweets to Telegram users/groups
 
 ---
+
+## 2. Tech Stack
+
+- **Runtime**: Node.js (ESM modules)
+- **Framework**: Express 5
+- **Database**: MongoDB (official Node driver)
+- **Browser automation**: Puppeteer + puppeteer-extra + stealth plugin
+- **Auth**: JWT (jsonwebtoke​n) + wallet-based API user registration
+- **Docs**: Swagger (swagger-jsdoc + swagger-ui-express)
+- **Messaging / Notifications**: node-telegram-bot-api (optional)
+- **Scheduling / Concurrency**: `p-limit`, job queue via Mongo + `setImmediate`
+
+---
+
+## 3. Get Started
+
+### 3.1 Requirements
+
+- Node.js 18+
+- MongoDB (local instance or remote cluster)
+- At least one valid Twitter/X login cookies file
+  (exported from your own browser)
+
+Optional:
+
+- Proxy server (e.g. Decodo, Bright Data)
+- Telegram bot token (if enabling live watcher)
+
+---
+
+### 3.2 Install Dependencies
+
+```bash
+npm install
+```
