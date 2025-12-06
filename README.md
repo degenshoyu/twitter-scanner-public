@@ -90,9 +90,8 @@ Internally, the service:
 ### 3.1 Requirements
 
 - Node.js 18+
-- MongoDB (local instance or remote cluster)
-- At least one valid Twitter/X login cookies file
-  (exported from your own browser)
+- MongoDB (e.g. MongoDB Atlas)
+- At least one valid Twitter/X login cookies file (exported from your own browser)
 
 Optional:
 
@@ -106,3 +105,35 @@ Optional:
 ```bash
 npm install
 ```
+
+---
+
+### 3.3 Add Environment Variables
+
+Create `.env.api` in the project root:
+```
+MONGO_URI=mongodb://localhost:27017
+JWT_SECRET=replace-with-strong-secret
+ENABLE_LIVE_WATCHER=false
+DUMP_HTML=false
+```
+
+(Optional) Create `.env.proxy`:
+```
+HTTP_PROXY=http://user:pass@host:port
+```
+
+---
+
+### 3.4 Add Cookies
+
+Place one or more cookie JSON files in:
+```
+src/cookies/
+```
+
+File example:
+```
+src/cookies/cookies_main.json
+```
+> Format must match Chrome DevTools’ "Export cookies" JSON.
