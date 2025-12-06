@@ -2,7 +2,7 @@
 
 # Twitter Scanner
 
-🌐 Languages: [English](README.md) | [中文说明](README_CN.md)
+🌐 Languages: [English](README.md) | [简体中文](README_CN.md)
 
 ### **高性能 X/Twitter 数据抓取引擎：支持 Puppeteer、多代理轮换、浏览器池与异步任务队列**
 

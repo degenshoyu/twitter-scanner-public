@@ -2,7 +2,7 @@
 
 # Twitter Scanner
 
-🌐 Languages: [English](README.md) | [中文说明](README_CN.md)
+🌐 Languages: [English](README.md) | [简体中文](README_CN.md)
 
 ### **High-performance X/Twitter Scraping Engine with Puppeteer, Proxy Rotation, Browser Pool & Job Queue**
 A backend service for collecting public Twitter data, tweets, retweeters, user profiles, timelines, using a scalable Puppeteer browser pool, MongoDB persistence, and asynchronous job processing.
